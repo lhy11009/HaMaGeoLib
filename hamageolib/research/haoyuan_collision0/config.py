@@ -258,10 +258,13 @@ def TwoStageNameFromVariables(variables: dict, *, prefix="", use_all=True, use_k
         ("second_stage_start_time", "St", lambda value: f"{value / 1e6:.1f}Ma"),
         ("second_stage_convergence", "Cv", lambda value: f"{value:.2e}"),
         ("second_stage_sp_velocity", "Sp", lambda value: f"{value:.2e}"),
+        ("second_stage_additional_upper_crust_scaling_factor", "UCa", lambda value: f"{value:.2e}"),
     )
     parts = [prefix] if prefix else []
     for key, tag, format_value in patterns:
         value = variables.get(key)
+        if key == "second_stage_additional_upper_crust_scaling_factor" and value == 1.0:
+            continue
         if (use_all or key in use_keys) and value is not None:
             parts.append(tag + format_value(value))
     return "_".join(parts)
@@ -3447,13 +3450,15 @@ class TwoStageRule(Rule):
     requires = ["two_stage_base_case", "second_stage_convergence", "second_stage_earliest_time",
                 "second_stage_convergence_tolerance", "second_stage_far_field_range",
                 "second_stage_far_field_distance", "second_stage_prescribe_y_motion",
-                "second_stage_start_time", "second_stage_sp_velocity"]
+                "second_stage_start_time", "second_stage_sp_velocity",
+                "second_stage_additional_upper_crust_scaling_factor"]
 
     defaults = {"two_stage_base_case": "",
                 "second_stage_convergence": 0.04, 
                 "second_stage_earliest_time": 5e6,
                 "second_stage_start_time": None,
                 "second_stage_sp_velocity": None,
+                "second_stage_additional_upper_crust_scaling_factor": 1.0,
                 "second_stage_convergence_tolerance": 0.001,
                 "second_stage_far_field_range": 500e3,
                 "second_stage_far_field_distance": 1000e3,
@@ -3464,6 +3469,7 @@ class TwoStageRule(Rule):
                          "second_stage_earliest_time": "Time to start the lookup of second stage point",
                          "second_stage_start_time": "Direct restart and activation time; earliest time must be None",
                          "second_stage_sp_velocity": "Subducting plate velocity in direct-time mode; overriding velocity is this minus convergence",
+                         "second_stage_additional_upper_crust_scaling_factor": "Divide the inherited shallow upper-crust dislocation-creep prefactor, including matching leading phase copies, by this factor. Values below one weaken; one preserves first-stage rheology.",
                          "second_stage_prescribe_y_motion": "Whether to also prescribe the velocity in the y direction to 0.0."}
     
     provides = []
@@ -3493,8 +3499,29 @@ class TwoStageRule(Rule):
         second_stage_far_field_range = config["second_stage_far_field_range"]
         second_stage_far_field_distance = config["second_stage_far_field_distance"]
         second_stage_prescribe_y_motion = config["second_stage_prescribe_y_motion"]
+        additional_upper_crust_factor = config["second_stage_additional_upper_crust_scaling_factor"]
+        my_assert(np.isfinite(additional_upper_crust_factor) and additional_upper_crust_factor > 0.,
+                  ValueError, "second_stage_additional_upper_crust_scaling_factor must be positive and finite")
         
         if len(two_stage_base_case) > 0:
+
+            scaled_prefactors = None
+            if additional_upper_crust_factor != 1.0:
+                # Scale the shallow upper-crust flow law and its leading phase copies.
+                # Preserve disabled/deeper phases, other compositions, and all other flow-law parameters.
+                prefactors = parse_composition_entry(
+                    prm_dict["Material model"]["Visco Plastic"]["Prefactors for dislocation creep"])
+                my_assert("crust_upper" in prefactors, ValueError,
+                          "Additional upper-crust scaling requires the crust_upper composition")
+                if isinstance(prefactors["crust_upper"], list):
+                    shallow_prefactor = prefactors["crust_upper"][0]
+                    for i, value in enumerate(prefactors["crust_upper"]):
+                        if value != shallow_prefactor:
+                            break
+                        prefactors["crust_upper"][i] /= additional_upper_crust_factor
+                else:
+                    prefactors["crust_upper"] /= additional_upper_crust_factor
+                scaled_prefactors = format_composition_entry(prefactors)
 
             if (second_stage_start_time is None) == (second_stage_earliest_time is None):
                 raise ValueError("Set exactly one of second_stage_start_time and second_stage_earliest_time; the other must be None")
@@ -3578,6 +3605,8 @@ class TwoStageRule(Rule):
             prm_dict["Prescribed solution"]["Velocity function"] = velocity_func_dict
             prm_dict["Output directory"] = "output_1"
             prm_dict.setdefault("Checkpointing", {})["Resume time"] = str(start_time)
+            if scaled_prefactors is not None:
+                prm_dict["Material model"]["Visco Plastic"]["Prefactors for dislocation creep"] = scaled_prefactors
 
 class FastScapeRule(Rule):
     """

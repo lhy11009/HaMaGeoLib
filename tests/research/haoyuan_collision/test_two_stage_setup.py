@@ -11,9 +11,11 @@ import pytest
 from hamageolib.research.haoyuan_collision0.config import CaseNameFromVariables, TwoStageRule
 from hamageolib.utils.aspect.config_engine import RuleEngine
 from hamageolib.utils.aspect.io import parse_parameters_to_dict, save_parameters_from_dict
+from hamageolib.utils.aspect.io import parse_composition_entry
 
 
 FIXTURE = Path(__file__).resolve().parents[2] / "fixtures/research/haoyuan_collision/test_two_stage_setup"
+ADDITIONAL_UC = "second_stage_additional_upper_crust_scaling_factor"
 
 
 @pytest.fixture
@@ -30,6 +32,77 @@ def two_stage_case(tmp_path):
     rule = TwoStageRule()
     rule.add_default(config)
     return rule, config, prm, wb, context, case_dir
+
+
+@pytest.mark.parametrize("factor", [1., 0.1, 10.])
+@pytest.mark.parametrize("scalar", [False, True])
+@pytest.mark.parametrize("direct_time", [False, True])
+def test_second_stage_additional_upper_crust_scaling(two_stage_case, factor, scalar, direct_time):
+    rule, config, prm, wb, context, case_dir = two_stage_case
+    assert config[ADDITIONAL_UC] == 1.
+    config[ADDITIONAL_UC] = factor
+    if direct_time:
+        config.update(second_stage_start_time=14e6, second_stage_earliest_time=None,
+                      second_stage_sp_velocity=0.03)
+    vp = prm["Material model"]["Visco Plastic"]
+    entry = "Prefactors for dislocation creep"
+    if scalar:
+        vp[entry] = vp[entry].replace("crust_upper: 8.57e-28|1e-50", "crust_upper: 8.57e-28")
+    original_vp = copy.deepcopy(vp)
+    original_mc = copy.deepcopy(prm["Material model"]["Multicomponent compressible"])
+    base_bytes = (case_dir / "case.prm").read_bytes()
+    rule.apply(config, prm, wb, context)
+    before = parse_composition_entry(original_vp[entry])
+    after = parse_composition_entry(vp[entry])
+    for name, values in before.items():
+        if name == "crust_upper":
+            if scalar:
+                assert after[name] == pytest.approx(values / factor, rel=1e-5, abs=0.)
+            else:
+                assert after[name][0] == pytest.approx(values[0] / factor, rel=1e-5, abs=0.)
+                assert after[name][1:] == values[1:]
+        else:
+            assert after[name] == values
+    for key in original_vp:
+        if key != entry:
+            assert vp[key] == original_vp[key]
+    if factor == 1.:
+        assert vp == original_vp
+    assert prm["Material model"]["Multicomponent compressible"] == original_mc
+    assert (case_dir / "case.prm").read_bytes() == base_bytes
+
+
+def test_additional_scaling_preserves_deeper_phase_laws(two_stage_case):
+    rule, config, prm, wb, context, _ = two_stage_case
+    config[ADDITIONAL_UC] = 0.1
+    entry = "Prefactors for dislocation creep"
+    vp = prm["Material model"]["Visco Plastic"]
+    vp[entry] = vp[entry].replace("crust_upper: 8.57e-28|1e-50",
+                                 "crust_upper: 8.57e-28|8.57e-28|1e-50|3e-20")
+    rule.apply(config, prm, wb, context)
+    values = parse_composition_entry(vp[entry])["crust_upper"]
+    assert values[:2] == pytest.approx([8.57e-27, 8.57e-27], rel=1e-5, abs=0.)
+    assert values[2:] == [1e-50, 3e-20]
+
+
+@pytest.mark.parametrize("factor", [0., -1., float("nan"), float("inf")])
+def test_invalid_second_stage_upper_crust_scaling(two_stage_case, factor):
+    rule, config, prm, wb, context, _ = two_stage_case
+    config[ADDITIONAL_UC] = factor
+    original = copy.deepcopy(prm)
+    with pytest.raises(ValueError, match=ADDITIONAL_UC):
+        rule.apply(config, prm, wb, context)
+    assert prm == original
+
+
+@pytest.mark.parametrize("factor, suffix", [(None, ""), (1., ""), (0.1, "_UCa1.00e-01"), (10., "_UCa1.00e+01")])
+def test_additional_upper_crust_stage_tag(factor, suffix):
+    from hamageolib.research.haoyuan_collision0.config import TwoStageNameFromVariables
+    variables = {"second_stage_start_time": 20e6}
+    if factor is not None:
+        variables[ADDITIONAL_UC] = factor
+    assert TwoStageNameFromVariables(variables) == "St20.0Ma" + suffix
+    assert TwoStageNameFromVariables(variables, use_all=False, use_keys=["second_stage_start_time"]) == "St20.0Ma"
 
 
 @pytest.mark.parametrize("prescribe_y", [True, False])
