@@ -224,10 +224,12 @@ def test_two_stage_setup_no_match(two_stage_case, overrides):
     assert prm == before
 
 
-def test_two_stage_setup_disabled():
+@pytest.mark.parametrize("sediment1_factor", [None, 0.02])
+def test_two_stage_setup_disabled(sediment1_factor):
     rule = TwoStageRule()
     config = {}
     rule.add_default(config)
+    config["second_stage_sediment1_friction_factor"] = sediment1_factor
     # No files or model dictionaries are needed when the base-case path is empty.
     prm, wb = {}, {}
     rule.apply(config, prm, wb, {})
@@ -380,3 +382,67 @@ def test_two_stage_notebook_named_outputs(tmp_path):
     assert f"output_{name}/restart" in script.read_text()
     assert "output/restart/00002" in script.read_text()
     assert not (base / "output/restart").exists()
+
+
+@pytest.mark.parametrize("factor", [None, 0.0, 0.02, 1.0])
+@pytest.mark.parametrize("direct_time", [False, True])
+def test_second_stage_sediment1_plasticity(two_stage_case, factor, direct_time):
+    import numpy as np
+    rule, config, prm, wb, context, case_dir = two_stage_case
+    assert config["second_stage_sediment1_friction_factor"] is None
+    config["second_stage_sediment1_friction_factor"] = factor
+    if direct_time:
+        config.update(second_stage_start_time=14e6, second_stage_earliest_time=None,
+                      second_stage_sp_velocity=0.03)
+    material = prm["Material model"]["Visco Plastic"]
+    before = copy.deepcopy(material)
+    base_bytes = (case_dir / "case.prm").read_bytes()
+    rule.apply(config, prm, wb, context)
+    if factor is None:
+        assert material == before
+        return
+    for entry in ("Angles of internal friction", "Cohesions"):
+        original = parse_composition_entry(before[entry])
+        expected = copy.deepcopy(original)
+        background = original["background"][0]
+        expected["sediment1"][0] = (
+            np.degrees(np.arctan(factor * np.tan(np.radians(background))))
+            if entry == "Angles of internal friction" else factor * background
+        )
+        after = parse_composition_entry(material[entry])
+        for name in original:
+            assert after[name] == pytest.approx(expected[name], rel=1e-4)
+    for entry in before:
+        if entry not in ("Angles of internal friction", "Cohesions"):
+            assert material[entry] == before[entry]
+    assert (case_dir / "case.prm").read_bytes() == base_bytes
+
+
+@pytest.mark.parametrize("factor", [-1, float("nan"), float("inf"), "0.02", True])
+def test_second_stage_sediment1_invalid_factor(two_stage_case, factor):
+    rule, config, prm, wb, context, _ = two_stage_case
+    config["second_stage_sediment1_friction_factor"] = factor
+    before = copy.deepcopy(prm)
+    with pytest.raises(ValueError, match="second_stage_sediment1_friction_factor"):
+        rule.apply(config, prm, wb, context)
+    assert prm == before
+
+
+def test_second_stage_sediment1_requires_composition(two_stage_case):
+    rule, config, prm, wb, context, _ = two_stage_case
+    config["second_stage_sediment1_friction_factor"] = 0.02
+    material = prm["Material model"]["Visco Plastic"]
+    material["Prefactors for dislocation creep"] = material[
+        "Prefactors for dislocation creep"].replace("sediment1:", "other:")
+    before = copy.deepcopy(prm)
+    with pytest.raises(ValueError, match="sediment1"):
+        rule.apply(config, prm, wb, context)
+    assert prm == before
+
+
+def test_second_stage_sediment1_name():
+    from hamageolib.research.haoyuan_collision0.config import TwoStageNameFromVariables
+    variables = {"second_stage_start_time": 2e6, "second_stage_sediment1_friction_factor": 0.02}
+    assert TwoStageNameFromVariables(variables) == "St2.0Ma_Sed1F2.00e-02"
+    assert TwoStageNameFromVariables(variables, use_all=False,
+                                    use_keys=["second_stage_start_time"]) == "St2.0Ma"

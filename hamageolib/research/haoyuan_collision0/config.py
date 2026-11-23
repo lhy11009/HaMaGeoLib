@@ -260,6 +260,7 @@ def TwoStageNameFromVariables(variables: dict, *, prefix="", use_all=True, use_k
         ("second_stage_start_time", "St", lambda value: f"{value / 1e6:.1f}Ma"),
         ("second_stage_convergence", "Cv", lambda value: f"{value:.2e}"),
         ("second_stage_sp_velocity", "Sp", lambda value: f"{value:.2e}"),
+        ("second_stage_sediment1_friction_factor", "Sed1F", lambda value: f"{value:.2e}"),
         ("second_stage_additional_upper_crust_scaling_factor", "UCa", lambda value: f"{value:.2e}"),
         ("second_stage_additional_lower_crust_scaling_factor", "LCa", lambda value: f"{value:.2e}"),
     )
@@ -3507,7 +3508,7 @@ class TwoStageRule(Rule):
                 "second_stage_start_time", "second_stage_sp_velocity",
                 "second_stage_additional_upper_crust_scaling_factor",
                 "second_stage_additional_lower_crust_scaling_factor",
-                "second_stage_sediments_use_upper_crust_prefactors"]
+                "second_stage_sediments_use_upper_crust_prefactors", "second_stage_sediment1_friction_factor"]
 
     defaults = {"two_stage_base_case": "",
                 "second_stage_convergence": 0.04, 
@@ -3517,12 +3518,14 @@ class TwoStageRule(Rule):
                 "second_stage_additional_upper_crust_scaling_factor": 1.0,
                 "second_stage_additional_lower_crust_scaling_factor": 1.0,
                 "second_stage_sediments_use_upper_crust_prefactors": False,
+                "second_stage_sediment1_friction_factor": None,
                 "second_stage_convergence_tolerance": 0.001,
                 "second_stage_far_field_range": 500e3,
                 "second_stage_far_field_distance": 1000e3,
                 "second_stage_prescribe_y_motion": True}
 
-    requires_comments = {"second_stage_convergence": "This is the constrained convergence for the second stage",
+    requires_comments = {"second_stage_sediment1_friction_factor": "Second stage only: set phase-zero sediment1 tan(friction angle) and cohesion to this factor times the background phase-zero values. None preserves inherited plasticity; zero disables friction and cohesion. Preserve deeper phases and creep laws.",
+                         "second_stage_convergence": "This is the constrained convergence for the second stage",
                          "second_stage_convergence_tolerance": "Looking for convergence value by this tolerance",
                          "second_stage_earliest_time": "Time to start the lookup of second stage point",
                          "second_stage_start_time": "Direct restart and activation time; earliest time must be None",
@@ -3562,6 +3565,13 @@ class TwoStageRule(Rule):
         copy_sediment_prefactors = config["second_stage_sediments_use_upper_crust_prefactors"]
         my_assert(isinstance(copy_sediment_prefactors, bool), ValueError,
                   "second_stage_sediments_use_upper_crust_prefactors must be a boolean")
+        second_stage_sediment1_friction_factor = config["second_stage_sediment1_friction_factor"]
+        if second_stage_sediment1_friction_factor is not None:
+            my_assert(
+                isinstance(second_stage_sediment1_friction_factor, (int, float, np.integer, np.floating))
+                and not isinstance(second_stage_sediment1_friction_factor, (bool, np.bool_))
+                and np.isfinite(second_stage_sediment1_friction_factor) and second_stage_sediment1_friction_factor >= 0.,
+                ValueError, "second_stage_sediment1_friction_factor must be nonnegative and finite, or None")
         crust_factors = {}
         for composition, layer in (("crust_upper", "upper"), ("crust_lower", "lower")):
             key = f"second_stage_additional_{layer}_crust_scaling_factor"
@@ -3599,6 +3609,21 @@ class TwoStageRule(Rule):
                 if scaled_prefactors is not None:
                     material["Prefactors for dislocation creep"] = scaled_prefactors
                 sediment_prefactors = _sediment_upper_crust_prefactor_entries(material)
+
+            sediment1_plasticity = {}
+            if second_stage_sediment1_friction_factor is not None:
+                material = prm_dict["Material model"]["Visco Plastic"]
+                phases = parse_composition_entry(material["Prefactors for dislocation creep"])
+                my_assert("sediment1" in phases, ValueError,
+                          "second_stage_sediment1_friction_factor requires the sediment1 composition")
+                for entry in ("Angles of internal friction", "Cohesions"):
+                    values = parse_composition_entry_with_phases(material[entry], instance=phases)
+                    reference = values["background"][0]
+                    values["sediment1"][0] = (
+                        np.degrees(np.arctan(second_stage_sediment1_friction_factor * np.tan(np.radians(reference))))
+                        if entry == "Angles of internal friction"
+                        else second_stage_sediment1_friction_factor * reference)
+                    sediment1_plasticity[entry] = format_composition_entry(values)
 
             if (second_stage_start_time is None) == (second_stage_earliest_time is None):
                 raise ValueError("Set exactly one of second_stage_start_time and second_stage_earliest_time; the other must be None")
@@ -3685,6 +3710,7 @@ class TwoStageRule(Rule):
             if scaled_prefactors is not None:
                 prm_dict["Material model"]["Visco Plastic"]["Prefactors for dislocation creep"] = scaled_prefactors
             prm_dict["Material model"]["Visco Plastic"].update(sediment_prefactors)
+            prm_dict["Material model"]["Visco Plastic"].update(sediment1_plasticity)
 
 class FastScapeRule(Rule):
     """
