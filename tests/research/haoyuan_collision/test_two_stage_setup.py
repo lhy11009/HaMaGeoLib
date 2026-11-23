@@ -17,6 +17,7 @@ from hamageolib.utils.aspect.io import parse_composition_entry
 FIXTURE = Path(__file__).resolve().parents[2] / "fixtures/research/haoyuan_collision/test_two_stage_setup"
 ADDITIONAL_UC = "second_stage_additional_upper_crust_scaling_factor"
 ADDITIONAL_LC = "second_stage_additional_lower_crust_scaling_factor"
+SEDIMENT_PREFACTORS = "second_stage_sediments_use_upper_crust_prefactors"
 
 
 @pytest.fixture
@@ -33,6 +34,30 @@ def two_stage_case(tmp_path):
     rule = TwoStageRule()
     rule.add_default(config)
     return rule, config, prm, wb, context, case_dir
+
+
+@pytest.mark.parametrize("factor", [1., 0.1])
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("direct_time", [False, True])
+def test_second_stage_sediment_prefactors_are_opt_in(two_stage_case, factor, enabled, direct_time):
+    rule, config, prm, wb, context, case_dir = two_stage_case
+    assert config[SEDIMENT_PREFACTORS] is False
+    config.update({SEDIMENT_PREFACTORS: enabled, ADDITIONAL_UC: factor})
+    if direct_time:
+        config.update(second_stage_start_time=14e6, second_stage_earliest_time=None,
+                      second_stage_sp_velocity=0.03)
+    entries = ["Prefactors for dislocation creep", "Prefactors for diffusion creep"]
+    vp = prm["Material model"]["Visco Plastic"]
+    vp[entries[1]] = vp[entries[1]].replace("crust_upper: 1e-50|5.2637e-18", "crust_upper: 2e-21|5.2637e-18")
+    before = {key: parse_composition_entry(vp[key]) for key in entries}
+    base_bytes = (case_dir / "case.prm").read_bytes()
+    rule.apply(config, prm, wb, context)
+    for key in entries:
+        values = parse_composition_entry(vp[key])
+        for name in ("sediment", "sediment1"):
+            assert values[name][0] == (values["crust_upper"][0] if enabled else before[key][name][0])
+            assert values[name][1:] == before[key][name][1:]
+    assert (case_dir / "case.prm").read_bytes() == base_bytes
 
 
 @pytest.mark.parametrize("factor", [1., 0.1, 10.])

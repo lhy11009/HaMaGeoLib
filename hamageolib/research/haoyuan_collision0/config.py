@@ -31,6 +31,8 @@ def CaseNameFromVariables(variables:dict, *, prefix="", use_all=True, use_keys=[
 
     if (use_all or "sediments_use_upper_crust_PT" in use_keys) and variables.get("sediments_use_upper_crust_PT", False):
         case_name += "_SedUCPT"
+    if (use_all or "sediments_use_upper_crust_prefactors" in use_keys) and variables.get("sediments_use_upper_crust_prefactors", False):
+        case_name += "_SedUCA"
 
     # Geometry
     if use_all or "domain_depth" in use_keys:
@@ -269,6 +271,9 @@ def TwoStageNameFromVariables(variables: dict, *, prefix="", use_all=True, use_k
             continue
         if (use_all or key in use_keys) and value is not None:
             parts.append(tag + format_value(value))
+    key = "second_stage_sediments_use_upper_crust_prefactors"
+    if (use_all or key in use_keys) and variables.get(key, False):
+        parts.append("SedUCA")
     return "_".join(parts)
 
 
@@ -3436,6 +3441,53 @@ class StrainWeakeningRule(Rule):
             material_model["Friction strain weakening factors"] = format_list_as_entry(weakening_factor_list)
 
 
+def _sediment_upper_crust_prefactor_entries(material):
+    """Build creep-entry replacements without changing other sediment phases.
+
+    Sediments and crust have different phase layouts. Copy only phase zero
+    of each existing sediment composition, retaining its deeper prefactors.
+    """
+    entries = ("Prefactors for dislocation creep", "Prefactors for diffusion creep")
+    parsed = {key: parse_composition_entry(material[key]) for key in entries}
+    for key, values in parsed.items():
+        my_assert("crust_upper" in values, ValueError,
+                  f"Sediment prefactor copying requires crust_upper in {key}")
+    targets = {name for values in parsed.values() for name in ("sediment", "sediment1") if name in values}
+    updates = {}
+    for key, values in parsed.items():
+        source = values["crust_upper"]
+        source = source[0] if isinstance(source, list) else source
+        for name in targets:
+            my_assert(name in values, ValueError,
+                      f"Sediment prefactor copying requires {name} in {key}")
+            if isinstance(values[name], list):
+                values[name][0] = source
+            else:
+                values[name] = source
+        updates[key] = format_composition_entry(values)
+    return updates
+
+
+class SedimentCreepPrefactorsRule(Rule):
+    """Copy sediment creep prefactors after first-stage rheology and sediment creation.
+
+    Register after ContinentRule, WeakLayerRule, and FastScapeRule so copying
+    uses the final upper-crust values and includes erosion sediment when present.
+    """
+    requires = ["sediments_use_upper_crust_prefactors"]
+    defaults = {"sediments_use_upper_crust_prefactors": False}
+    requires_comments = {"sediments_use_upper_crust_prefactors":
+                         "Copy upper-crust phase-zero dislocation and diffusion creep prefactors to sediment and sediment1 after all first-stage rheology adjustments. Preserve deeper phases and other parameters."}
+
+    def apply(self, config, prm_dict, wb_dict, context):
+        enabled = config["sediments_use_upper_crust_prefactors"]
+        my_assert(isinstance(enabled, bool), ValueError,
+                  "sediments_use_upper_crust_prefactors must be a boolean")
+        if enabled:
+            material = prm_dict["Material model"]["Visco Plastic"]
+            material.update(_sediment_upper_crust_prefactor_entries(material))
+
+
 class TwoStageRule(Rule):
     """
     Configure second-stage velocities, output_1, and the restart target time.
@@ -3454,7 +3506,8 @@ class TwoStageRule(Rule):
                 "second_stage_far_field_distance", "second_stage_prescribe_y_motion",
                 "second_stage_start_time", "second_stage_sp_velocity",
                 "second_stage_additional_upper_crust_scaling_factor",
-                "second_stage_additional_lower_crust_scaling_factor"]
+                "second_stage_additional_lower_crust_scaling_factor",
+                "second_stage_sediments_use_upper_crust_prefactors"]
 
     defaults = {"two_stage_base_case": "",
                 "second_stage_convergence": 0.04, 
@@ -3463,6 +3516,7 @@ class TwoStageRule(Rule):
                 "second_stage_sp_velocity": None,
                 "second_stage_additional_upper_crust_scaling_factor": 1.0,
                 "second_stage_additional_lower_crust_scaling_factor": 1.0,
+                "second_stage_sediments_use_upper_crust_prefactors": False,
                 "second_stage_convergence_tolerance": 0.001,
                 "second_stage_far_field_range": 500e3,
                 "second_stage_far_field_distance": 1000e3,
@@ -3475,6 +3529,7 @@ class TwoStageRule(Rule):
                          "second_stage_sp_velocity": "Subducting plate velocity in direct-time mode; overriding velocity is this minus convergence",
                          "second_stage_additional_upper_crust_scaling_factor": "Divide the inherited shallow upper-crust dislocation-creep prefactor, including matching leading phase copies, by this factor. Values below one weaken; one preserves first-stage rheology.",
                          "second_stage_additional_lower_crust_scaling_factor": "Divide the inherited shallow lower-crust dislocation-creep prefactor, including matching leading phase copies, by this factor. Values below one weaken; one preserves first-stage rheology.",
+                         "second_stage_sediments_use_upper_crust_prefactors": "Copy phase-zero upper-crust dislocation and diffusion prefactors to sediment and sediment1 after second-stage scaling, independently of scaling factors. Preserve deeper phases and other parameters.",
                          "second_stage_prescribe_y_motion": "Whether to also prescribe the velocity in the y direction to 0.0."}
     
     provides = []
@@ -3504,6 +3559,9 @@ class TwoStageRule(Rule):
         second_stage_far_field_range = config["second_stage_far_field_range"]
         second_stage_far_field_distance = config["second_stage_far_field_distance"]
         second_stage_prescribe_y_motion = config["second_stage_prescribe_y_motion"]
+        copy_sediment_prefactors = config["second_stage_sediments_use_upper_crust_prefactors"]
+        my_assert(isinstance(copy_sediment_prefactors, bool), ValueError,
+                  "second_stage_sediments_use_upper_crust_prefactors must be a boolean")
         crust_factors = {}
         for composition, layer in (("crust_upper", "upper"), ("crust_lower", "lower")):
             key = f"second_stage_additional_{layer}_crust_scaling_factor"
@@ -3534,6 +3592,13 @@ class TwoStageRule(Rule):
                     else:
                         prefactors[composition] /= factor
                 scaled_prefactors = format_composition_entry(prefactors)
+
+            sediment_prefactors = {}
+            if copy_sediment_prefactors:
+                material = prm_dict["Material model"]["Visco Plastic"].copy()
+                if scaled_prefactors is not None:
+                    material["Prefactors for dislocation creep"] = scaled_prefactors
+                sediment_prefactors = _sediment_upper_crust_prefactor_entries(material)
 
             if (second_stage_start_time is None) == (second_stage_earliest_time is None):
                 raise ValueError("Set exactly one of second_stage_start_time and second_stage_earliest_time; the other must be None")
@@ -3619,6 +3684,7 @@ class TwoStageRule(Rule):
             prm_dict.setdefault("Checkpointing", {})["Resume time"] = str(start_time)
             if scaled_prefactors is not None:
                 prm_dict["Material model"]["Visco Plastic"]["Prefactors for dislocation creep"] = scaled_prefactors
+            prm_dict["Material model"]["Visco Plastic"].update(sediment_prefactors)
 
 class FastScapeRule(Rule):
     """
