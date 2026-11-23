@@ -3591,7 +3591,7 @@ class FastScapeRule(Rule):
     requires = ["include_fastscape", "topography_continent", "topography_different_ocean_continent", "include_initial_topography",
                 "include_initial_topography_trench_continent_taper", "drainage_area_exponent", "bedrock_diffusivity",
                 "bedrock_river_incision_rate", "slope_exponent", "bedrock_deposition_coefficient", "multi_direction_slope_exponent", 
-                "customize_no_incision_width", "fastscape_2d_extent", "add_erosion_sediment", "include_boundary_flow",
+                "customize_no_incision_width", "fastscape_2d_extent", "add_erosion_sediment", "include_boundary_flow", "boundary_flow_depth",
                 "fastscape_timesteps", "erosional_base_level", "customize_ridge",
                 "kf_start_time", "include_initial_isostacy", "include_initial_topograph_filepath", "initial_topograph_fileout_x_interval",
                 "initial_topograph_fileout_migration", "include_initial_topography_mesh_deformation",
@@ -3616,6 +3616,7 @@ class FastScapeRule(Rule):
         "fastscape_2d_extent": 100e3,
         "add_erosion_sediment": False,
         "include_boundary_flow": False,
+        "boundary_flow_depth": 10e3,
         "fastscape_timesteps": 1,
         "erosional_base_level": -1.0,
         "customize_ridge": False,
@@ -3640,6 +3641,7 @@ class FastScapeRule(Rule):
                          "fastscape_2d_extent": "The set the Y extent of Fastscape in 2d.",
                          "add_erosion_sediment": "Add sediment composition from erosion",
                          "include_boundary_flow": "include the flow of sediment into the model domain by setting the composition of erosional sediments",
+                         "boundary_flow_depth": "Depth in meters below the model top assigned sediment1 by the boundary composition function when include_boundary_flow is enabled (default 10 km).",
                          "fastscape_timesteps": "Number of fastscape timesteps per aspect timestep",
                          "erosional_base_level": "If a positive value is given, then a fixed erosional base level is used.",
                          "customize_ridge": "Here this decide whether we want to specify the topography for the ridge in the corner",
@@ -3680,6 +3682,10 @@ class FastScapeRule(Rule):
         customize_no_incision_width = config["customize_no_incision_width"]
         fastscape_2d_extent = config["fastscape_2d_extent"]
         include_boundary_flow = config["include_boundary_flow"]
+        boundary_flow_depth = config["boundary_flow_depth"]
+        if include_fastscape and include_boundary_flow:
+            my_assert(np.isfinite(boundary_flow_depth) and 0.0 < boundary_flow_depth <= context["domain_depth"],
+                      ValueError, "boundary_flow_depth must be finite, positive, and no greater than domain_depth")
         add_erosion_sediment = config["add_erosion_sediment"]
         fastscape_timesteps = config["fastscape_timesteps"]
         erosional_base_level = config["erosional_base_level"]
@@ -3834,7 +3840,7 @@ class FastScapeRule(Rule):
                 foo_function = {
                     "Coordinate system": "cartesian",
                     "Variable names": "x, y",
-                    "Function constants": "Ymax = %de3, bd = 10e3" % (context["domain_depth"]/1e3),
+                    "Function constants": "Ymax = %de3, bd = %.15ge3" % (context["domain_depth"]/1e3, boundary_flow_depth/1e3),
                     "Function expression": function_expr
                 }
                 prm_dict["Boundary composition model"] = {
