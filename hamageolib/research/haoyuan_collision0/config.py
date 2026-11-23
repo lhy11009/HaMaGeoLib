@@ -259,11 +259,13 @@ def TwoStageNameFromVariables(variables: dict, *, prefix="", use_all=True, use_k
         ("second_stage_convergence", "Cv", lambda value: f"{value:.2e}"),
         ("second_stage_sp_velocity", "Sp", lambda value: f"{value:.2e}"),
         ("second_stage_additional_upper_crust_scaling_factor", "UCa", lambda value: f"{value:.2e}"),
+        ("second_stage_additional_lower_crust_scaling_factor", "LCa", lambda value: f"{value:.2e}"),
     )
     parts = [prefix] if prefix else []
     for key, tag, format_value in patterns:
         value = variables.get(key)
-        if key == "second_stage_additional_upper_crust_scaling_factor" and value == 1.0:
+        if key in ("second_stage_additional_upper_crust_scaling_factor",
+                   "second_stage_additional_lower_crust_scaling_factor") and value == 1.0:
             continue
         if (use_all or key in use_keys) and value is not None:
             parts.append(tag + format_value(value))
@@ -3451,7 +3453,8 @@ class TwoStageRule(Rule):
                 "second_stage_convergence_tolerance", "second_stage_far_field_range",
                 "second_stage_far_field_distance", "second_stage_prescribe_y_motion",
                 "second_stage_start_time", "second_stage_sp_velocity",
-                "second_stage_additional_upper_crust_scaling_factor"]
+                "second_stage_additional_upper_crust_scaling_factor",
+                "second_stage_additional_lower_crust_scaling_factor"]
 
     defaults = {"two_stage_base_case": "",
                 "second_stage_convergence": 0.04, 
@@ -3459,6 +3462,7 @@ class TwoStageRule(Rule):
                 "second_stage_start_time": None,
                 "second_stage_sp_velocity": None,
                 "second_stage_additional_upper_crust_scaling_factor": 1.0,
+                "second_stage_additional_lower_crust_scaling_factor": 1.0,
                 "second_stage_convergence_tolerance": 0.001,
                 "second_stage_far_field_range": 500e3,
                 "second_stage_far_field_distance": 1000e3,
@@ -3470,6 +3474,7 @@ class TwoStageRule(Rule):
                          "second_stage_start_time": "Direct restart and activation time; earliest time must be None",
                          "second_stage_sp_velocity": "Subducting plate velocity in direct-time mode; overriding velocity is this minus convergence",
                          "second_stage_additional_upper_crust_scaling_factor": "Divide the inherited shallow upper-crust dislocation-creep prefactor, including matching leading phase copies, by this factor. Values below one weaken; one preserves first-stage rheology.",
+                         "second_stage_additional_lower_crust_scaling_factor": "Divide the inherited shallow lower-crust dislocation-creep prefactor, including matching leading phase copies, by this factor. Values below one weaken; one preserves first-stage rheology.",
                          "second_stage_prescribe_y_motion": "Whether to also prescribe the velocity in the y direction to 0.0."}
     
     provides = []
@@ -3499,28 +3504,35 @@ class TwoStageRule(Rule):
         second_stage_far_field_range = config["second_stage_far_field_range"]
         second_stage_far_field_distance = config["second_stage_far_field_distance"]
         second_stage_prescribe_y_motion = config["second_stage_prescribe_y_motion"]
-        additional_upper_crust_factor = config["second_stage_additional_upper_crust_scaling_factor"]
-        my_assert(np.isfinite(additional_upper_crust_factor) and additional_upper_crust_factor > 0.,
-                  ValueError, "second_stage_additional_upper_crust_scaling_factor must be positive and finite")
+        crust_factors = {}
+        for composition, layer in (("crust_upper", "upper"), ("crust_lower", "lower")):
+            key = f"second_stage_additional_{layer}_crust_scaling_factor"
+            factor = config[key]
+            my_assert(np.isfinite(factor) and factor > 0., ValueError,
+                      f"{key} must be positive and finite")
+            crust_factors[composition] = factor
         
         if len(two_stage_base_case) > 0:
 
             scaled_prefactors = None
-            if additional_upper_crust_factor != 1.0:
-                # Scale the shallow upper-crust flow law and its leading phase copies.
+            if any(factor != 1.0 for factor in crust_factors.values()):
+                # Scale each selected crustal flow law and its leading phase copies.
                 # Preserve disabled/deeper phases, other compositions, and all other flow-law parameters.
                 prefactors = parse_composition_entry(
                     prm_dict["Material model"]["Visco Plastic"]["Prefactors for dislocation creep"])
-                my_assert("crust_upper" in prefactors, ValueError,
-                          "Additional upper-crust scaling requires the crust_upper composition")
-                if isinstance(prefactors["crust_upper"], list):
-                    shallow_prefactor = prefactors["crust_upper"][0]
-                    for i, value in enumerate(prefactors["crust_upper"]):
-                        if value != shallow_prefactor:
-                            break
-                        prefactors["crust_upper"][i] /= additional_upper_crust_factor
-                else:
-                    prefactors["crust_upper"] /= additional_upper_crust_factor
+                for composition, factor in crust_factors.items():
+                    if factor == 1.0:
+                        continue
+                    my_assert(composition in prefactors, ValueError,
+                              f"Additional crustal scaling requires the {composition} composition")
+                    if isinstance(prefactors[composition], list):
+                        shallow_prefactor = prefactors[composition][0]
+                        for i, value in enumerate(prefactors[composition]):
+                            if value != shallow_prefactor:
+                                break
+                            prefactors[composition][i] /= factor
+                    else:
+                        prefactors[composition] /= factor
                 scaled_prefactors = format_composition_entry(prefactors)
 
             if (second_stage_start_time is None) == (second_stage_earliest_time is None):

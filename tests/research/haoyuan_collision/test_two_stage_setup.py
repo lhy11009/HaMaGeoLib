@@ -16,6 +16,7 @@ from hamageolib.utils.aspect.io import parse_composition_entry
 
 FIXTURE = Path(__file__).resolve().parents[2] / "fixtures/research/haoyuan_collision/test_two_stage_setup"
 ADDITIONAL_UC = "second_stage_additional_upper_crust_scaling_factor"
+ADDITIONAL_LC = "second_stage_additional_lower_crust_scaling_factor"
 
 
 @pytest.fixture
@@ -37,17 +38,19 @@ def two_stage_case(tmp_path):
 @pytest.mark.parametrize("factor", [1., 0.1, 10.])
 @pytest.mark.parametrize("scalar", [False, True])
 @pytest.mark.parametrize("direct_time", [False, True])
-def test_second_stage_additional_upper_crust_scaling(two_stage_case, factor, scalar, direct_time):
+@pytest.mark.parametrize("crust, option", [("crust_upper", ADDITIONAL_UC), ("crust_lower", ADDITIONAL_LC)])
+def test_second_stage_additional_crust_scaling(two_stage_case, factor, scalar, direct_time, crust, option):
     rule, config, prm, wb, context, case_dir = two_stage_case
-    assert config[ADDITIONAL_UC] == 1.
-    config[ADDITIONAL_UC] = factor
+    assert config[option] == 1.
+    config[option] = factor
     if direct_time:
         config.update(second_stage_start_time=14e6, second_stage_earliest_time=None,
                       second_stage_sp_velocity=0.03)
     vp = prm["Material model"]["Visco Plastic"]
     entry = "Prefactors for dislocation creep"
     if scalar:
-        vp[entry] = vp[entry].replace("crust_upper: 8.57e-28|1e-50", "crust_upper: 8.57e-28")
+        value = "8.57e-28" if crust == "crust_upper" else "7.13e-18"
+        vp[entry] = vp[entry].replace(f"{crust}: {value}|1e-50", f"{crust}: {value}")
     original_vp = copy.deepcopy(vp)
     original_mc = copy.deepcopy(prm["Material model"]["Multicomponent compressible"])
     base_bytes = (case_dir / "case.prm").read_bytes()
@@ -55,7 +58,7 @@ def test_second_stage_additional_upper_crust_scaling(two_stage_case, factor, sca
     before = parse_composition_entry(original_vp[entry])
     after = parse_composition_entry(vp[entry])
     for name, values in before.items():
-        if name == "crust_upper":
+        if name == crust:
             if scalar:
                 assert after[name] == pytest.approx(values / factor, rel=1e-5, abs=0.)
             else:
@@ -72,37 +75,55 @@ def test_second_stage_additional_upper_crust_scaling(two_stage_case, factor, sca
     assert (case_dir / "case.prm").read_bytes() == base_bytes
 
 
-def test_additional_scaling_preserves_deeper_phase_laws(two_stage_case):
+@pytest.mark.parametrize("crust, option, initial", [("crust_upper", ADDITIONAL_UC, "8.57e-28"),
+                                                 ("crust_lower", ADDITIONAL_LC, "7.13e-18")])
+def test_additional_scaling_preserves_deeper_phase_laws(two_stage_case, crust, option, initial):
     rule, config, prm, wb, context, _ = two_stage_case
-    config[ADDITIONAL_UC] = 0.1
+    config[option] = 0.1
     entry = "Prefactors for dislocation creep"
     vp = prm["Material model"]["Visco Plastic"]
-    vp[entry] = vp[entry].replace("crust_upper: 8.57e-28|1e-50",
-                                 "crust_upper: 8.57e-28|8.57e-28|1e-50|3e-20")
+    vp[entry] = vp[entry].replace(f"{crust}: {initial}|1e-50",
+                                 f"{crust}: {initial}|{initial}|1e-50|3e-20")
     rule.apply(config, prm, wb, context)
-    values = parse_composition_entry(vp[entry])["crust_upper"]
-    assert values[:2] == pytest.approx([8.57e-27, 8.57e-27], rel=1e-5, abs=0.)
+    values = parse_composition_entry(vp[entry])[crust]
+    assert values[:2] == pytest.approx([float(initial) / 0.1] * 2, rel=1e-5, abs=0.)
     assert values[2:] == [1e-50, 3e-20]
 
 
 @pytest.mark.parametrize("factor", [0., -1., float("nan"), float("inf")])
-def test_invalid_second_stage_upper_crust_scaling(two_stage_case, factor):
+@pytest.mark.parametrize("option", [ADDITIONAL_UC, ADDITIONAL_LC])
+def test_invalid_second_stage_crust_scaling(two_stage_case, factor, option):
     rule, config, prm, wb, context, _ = two_stage_case
-    config[ADDITIONAL_UC] = factor
+    config[option] = factor
     original = copy.deepcopy(prm)
-    with pytest.raises(ValueError, match=ADDITIONAL_UC):
+    with pytest.raises(ValueError, match=option):
         rule.apply(config, prm, wb, context)
     assert prm == original
 
 
 @pytest.mark.parametrize("factor, suffix", [(None, ""), (1., ""), (0.1, "_UCa1.00e-01"), (10., "_UCa1.00e+01")])
-def test_additional_upper_crust_stage_tag(factor, suffix):
+@pytest.mark.parametrize("option", [ADDITIONAL_UC, ADDITIONAL_LC])
+def test_additional_crust_stage_tag(factor, suffix, option):
     from hamageolib.research.haoyuan_collision0.config import TwoStageNameFromVariables
     variables = {"second_stage_start_time": 20e6}
     if factor is not None:
-        variables[ADDITIONAL_UC] = factor
+        variables[option] = factor
+    if option == ADDITIONAL_LC:
+        suffix = suffix.replace("UCa", "LCa")
     assert TwoStageNameFromVariables(variables) == "St20.0Ma" + suffix
     assert TwoStageNameFromVariables(variables, use_all=False, use_keys=["second_stage_start_time"]) == "St20.0Ma"
+
+
+def test_upper_and_lower_crust_scale_independently(two_stage_case):
+    from hamageolib.research.haoyuan_collision0.config import TwoStageNameFromVariables
+    rule, config, prm, wb, context, _ = two_stage_case
+    config.update({ADDITIONAL_UC: 0.1, ADDITIONAL_LC: 10.})
+    rule.apply(config, prm, wb, context)
+    values = parse_composition_entry(prm["Material model"]["Visco Plastic"]["Prefactors for dislocation creep"])
+    assert values["crust_upper"][0] == pytest.approx(8.57e-27, rel=1e-5, abs=0.)
+    assert values["crust_lower"][0] == pytest.approx(7.13e-19, rel=1e-5, abs=0.)
+    tag = TwoStageNameFromVariables(config, use_all=False, use_keys=[ADDITIONAL_UC, ADDITIONAL_LC])
+    assert tag == "UCa1.00e-01_LCa1.00e+01"
 
 
 @pytest.mark.parametrize("prescribe_y", [True, False])
