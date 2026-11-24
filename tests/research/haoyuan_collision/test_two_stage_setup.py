@@ -407,7 +407,8 @@ def test_second_stage_sediment1_plasticity(two_stage_case, factor, direct_time):
         background = original["background"][0]
         expected["sediment1"][0] = (
             np.degrees(np.arctan(factor * np.tan(np.radians(background))))
-            if entry == "Angles of internal friction" else factor * background
+            if entry == "Angles of internal friction"
+            else min(factor * background, original["crust_upper"][0])
         )
         after = parse_composition_entry(material[entry])
         for name in original:
@@ -428,14 +429,15 @@ def test_second_stage_sediment1_invalid_factor(two_stage_case, factor):
     assert prm == before
 
 
-def test_second_stage_sediment1_requires_composition(two_stage_case):
+@pytest.mark.parametrize("missing", ["sediment1", "crust_upper"])
+def test_second_stage_sediment1_requires_composition(two_stage_case, missing):
     rule, config, prm, wb, context, _ = two_stage_case
     config["second_stage_sediment1_friction_factor"] = 0.02
     material = prm["Material model"]["Visco Plastic"]
     material["Prefactors for dislocation creep"] = material[
-        "Prefactors for dislocation creep"].replace("sediment1:", "other:")
+        "Prefactors for dislocation creep"].replace(f"{missing}:", "other:")
     before = copy.deepcopy(prm)
-    with pytest.raises(ValueError, match="sediment1"):
+    with pytest.raises(ValueError, match=missing):
         rule.apply(config, prm, wb, context)
     assert prm == before
 
@@ -446,3 +448,22 @@ def test_second_stage_sediment1_name():
     assert TwoStageNameFromVariables(variables) == "St2.0Ma_Sed1F2.00e-02"
     assert TwoStageNameFromVariables(variables, use_all=False,
                                     use_keys=["second_stage_start_time"]) == "St2.0Ma"
+
+
+@pytest.mark.parametrize("factor", [0.1, 0.5, 2.0])
+def test_second_stage_sediment1_cohesion_capped_at_upper_crust(two_stage_case, factor):
+    rule, config, prm, wb, context, _ = two_stage_case
+    config["second_stage_sediment1_friction_factor"] = factor
+    material = prm["Material model"]["Visco Plastic"]
+    from hamageolib.utils.aspect.io import format_composition_entry
+    cohesion = parse_composition_entry(material["Cohesions"])
+    cohesion["crust_upper"][0] = 7.123456e6
+    material["Cohesions"] = format_composition_entry(cohesion)
+    before = copy.deepcopy(cohesion)
+    rule.apply(config, prm, wb, context)
+    after = parse_composition_entry(material["Cohesions"])
+    assert after["sediment1"][0] == pytest.approx(min(
+        factor * before["background"][0], before["crust_upper"][0]))
+    assert after["sediment1"][0] <= after["crust_upper"][0]
+    assert after["sediment1"][1:] == before["sediment1"][1:]
+    assert after["sediment"] == before["sediment"]

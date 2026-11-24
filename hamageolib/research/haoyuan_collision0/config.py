@@ -3524,7 +3524,7 @@ class TwoStageRule(Rule):
                 "second_stage_far_field_distance": 1000e3,
                 "second_stage_prescribe_y_motion": True}
 
-    requires_comments = {"second_stage_sediment1_friction_factor": "Second stage only: set phase-zero sediment1 tan(friction angle) and cohesion to this factor times the background phase-zero values. None preserves inherited plasticity; zero disables friction and cohesion. Preserve deeper phases and creep laws.",
+    requires_comments = {"second_stage_sediment1_friction_factor": "Second stage only: set phase-zero sediment1 tan(friction angle) and cohesion to this factor times the background phase-zero values. Cap sediment1 cohesion at crust_upper phase-zero cohesion. None preserves inherited plasticity; zero disables friction and cohesion. Preserve deeper phases and creep laws.",
                          "second_stage_convergence": "This is the constrained convergence for the second stage",
                          "second_stage_convergence_tolerance": "Looking for convergence value by this tolerance",
                          "second_stage_earliest_time": "Time to start the lookup of second stage point",
@@ -3614,15 +3614,16 @@ class TwoStageRule(Rule):
             if second_stage_sediment1_friction_factor is not None:
                 material = prm_dict["Material model"]["Visco Plastic"]
                 phases = parse_composition_entry(material["Prefactors for dislocation creep"])
-                my_assert("sediment1" in phases, ValueError,
-                          "second_stage_sediment1_friction_factor requires the sediment1 composition")
+                my_assert("sediment1" in phases and "crust_upper" in phases, ValueError,
+                          "second_stage_sediment1_friction_factor requires sediment1 and crust_upper compositions")
                 for entry in ("Angles of internal friction", "Cohesions"):
                     values = parse_composition_entry_with_phases(material[entry], instance=phases)
                     reference = values["background"][0]
                     values["sediment1"][0] = (
                         np.degrees(np.arctan(second_stage_sediment1_friction_factor * np.tan(np.radians(reference))))
                         if entry == "Angles of internal friction"
-                        else second_stage_sediment1_friction_factor * reference)
+                        else min(second_stage_sediment1_friction_factor * reference,
+                                 values["crust_upper"][0]))
                     sediment1_plasticity[entry] = format_composition_entry(values)
 
             if (second_stage_start_time is None) == (second_stage_earliest_time is None):
