@@ -589,7 +589,7 @@ def plot_twod_basic(source_name, _time, pv_output_dir):
     else:
         raise NotImplementedError("plot_type PLOT_TYPE is not implemented")
     
-    field, fieldLUT = set_viscosity_plot(sourceDisplay, 1e18, 1e24)
+    field, fieldLUT = set_viscosity_plot(sourceDisplay, 1e19, 1e24)
     scalarBar = set_viscosity_colorbar(renderView1, fieldLUT)
     if "PLOT_TYPE" in ["trench_centered", "orogen"]:
         # for this specific plot type, we want to add color bars later
@@ -706,7 +706,7 @@ def plot_twod_basic(source_name, _time, pv_output_dir):
         # turn on viscosity plot for the main source
         # and the topography fro the fastscape source
         # TODO: use the new functions in base.py to set up plot and colorbar
-        field, fieldLUT = set_viscosity_plot(sourceDisplay, 1e18, 1e24)
+        field, fieldLUT = set_viscosity_plot(sourceDisplay, 1e19, 1e24)
         scalarBar = set_viscosity_colorbar(renderView1, fieldLUT, position=[0.05, 0.05])
 
         if INCLUDE_FASTSCAPE:
