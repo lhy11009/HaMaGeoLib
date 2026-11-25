@@ -467,3 +467,51 @@ def test_second_stage_sediment1_cohesion_capped_at_upper_crust(two_stage_case, f
     assert after["sediment1"][0] <= after["crust_upper"][0]
     assert after["sediment1"][1:] == before["sediment1"][1:]
     assert after["sediment"] == before["sediment"]
+
+
+CHEAP_STOKES = "second_stage_cheap_stokes_steps"
+
+
+@pytest.mark.parametrize("steps", [None, 0, 60, 300, 1000])
+@pytest.mark.parametrize("direct_time", [False, True])
+def test_second_stage_cheap_stokes_steps(two_stage_case, tmp_path, steps, direct_time):
+    rule, config, prm, wb, context, case_dir = two_stage_case
+    assert config[CHEAP_STOKES] is None
+    config[CHEAP_STOKES] = steps
+    if direct_time:
+        config.update(second_stage_start_time=14e6, second_stage_earliest_time=None,
+                      second_stage_sp_velocity=0.03)
+    original_solver = copy.deepcopy(prm["Solver parameters"])
+    original_material = copy.deepcopy(prm["Material model"])
+    base_bytes = (case_dir / "case.prm").read_bytes()
+    rule.apply(config, prm, wb, context)
+    expected = copy.deepcopy(original_solver)
+    if steps is not None:
+        expected["Stokes solver parameters"]["Number of cheap Stokes solver steps"] = str(steps)
+    assert prm["Solver parameters"] == expected
+    assert prm["Material model"] == original_material
+    assert (case_dir / "case.prm").read_bytes() == base_bytes
+    path = tmp_path / "cheap_stokes.prm"
+    with path.open("w") as stream:
+        save_parameters_from_dict(stream, prm)
+    with path.open() as stream:
+        assert parse_parameters_to_dict(stream, format_entry=True)["Solver parameters"] == expected
+
+
+@pytest.mark.parametrize("steps", [-1, 1.5, 60.0, True, "300", float("nan"), float("inf")])
+def test_second_stage_cheap_stokes_steps_invalid(two_stage_case, steps):
+    rule, config, prm, wb, context, _ = two_stage_case
+    config[CHEAP_STOKES] = steps
+    before = copy.deepcopy(prm)
+    with pytest.raises(ValueError, match=CHEAP_STOKES):
+        rule.apply(config, prm, wb, context)
+    assert prm == before
+
+
+def test_second_stage_cheap_stokes_steps_disabled():
+    config = {CHEAP_STOKES: 300}
+    rule = TwoStageRule()
+    rule.add_default(config)
+    prm = {}
+    rule.apply(config, prm, {}, {})
+    assert prm == {}

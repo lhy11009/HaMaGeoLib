@@ -3508,7 +3508,8 @@ class TwoStageRule(Rule):
                 "second_stage_start_time", "second_stage_sp_velocity",
                 "second_stage_additional_upper_crust_scaling_factor",
                 "second_stage_additional_lower_crust_scaling_factor",
-                "second_stage_sediments_use_upper_crust_prefactors", "second_stage_sediment1_friction_factor"]
+                "second_stage_sediments_use_upper_crust_prefactors", "second_stage_sediment1_friction_factor",
+                "second_stage_cheap_stokes_steps"]
 
     defaults = {"two_stage_base_case": "",
                 "second_stage_convergence": 0.04, 
@@ -3519,12 +3520,14 @@ class TwoStageRule(Rule):
                 "second_stage_additional_lower_crust_scaling_factor": 1.0,
                 "second_stage_sediments_use_upper_crust_prefactors": False,
                 "second_stage_sediment1_friction_factor": None,
+                "second_stage_cheap_stokes_steps": None,
                 "second_stage_convergence_tolerance": 0.001,
                 "second_stage_far_field_range": 500e3,
                 "second_stage_far_field_distance": 1000e3,
                 "second_stage_prescribe_y_motion": True}
 
     requires_comments = {"second_stage_sediment1_friction_factor": "Second stage only: set phase-zero sediment1 tan(friction angle) and cohesion to this factor times the background phase-zero values. Cap sediment1 cohesion at crust_upper phase-zero cohesion. None preserves inherited plasticity; zero disables friction and cohesion. Preserve deeper phases and creep laws.",
+                         "second_stage_cheap_stokes_steps": "Second-stage cheap Stokes iteration limit. A nonnegative integer overrides Number of cheap Stokes solver steps; zero skips the cheap solver. None preserves the inherited solver settings.",
                          "second_stage_convergence": "This is the constrained convergence for the second stage",
                          "second_stage_convergence_tolerance": "Looking for convergence value by this tolerance",
                          "second_stage_earliest_time": "Time to start the lookup of second stage point",
@@ -3562,6 +3565,14 @@ class TwoStageRule(Rule):
         second_stage_far_field_range = config["second_stage_far_field_range"]
         second_stage_far_field_distance = config["second_stage_far_field_distance"]
         second_stage_prescribe_y_motion = config["second_stage_prescribe_y_motion"]
+        cheap_stokes_steps = config["second_stage_cheap_stokes_steps"]
+        if cheap_stokes_steps is not None:
+            my_assert(
+                isinstance(cheap_stokes_steps, (int, np.integer))
+                and not isinstance(cheap_stokes_steps, (bool, np.bool_))
+                and cheap_stokes_steps >= 0,
+                ValueError,
+                "second_stage_cheap_stokes_steps must be a nonnegative integer or None")
         copy_sediment_prefactors = config["second_stage_sediments_use_upper_crust_prefactors"]
         my_assert(isinstance(copy_sediment_prefactors, bool), ValueError,
                   "second_stage_sediments_use_upper_crust_prefactors must be a boolean")
@@ -3712,6 +3723,9 @@ class TwoStageRule(Rule):
                 prm_dict["Material model"]["Visco Plastic"]["Prefactors for dislocation creep"] = scaled_prefactors
             prm_dict["Material model"]["Visco Plastic"].update(sediment_prefactors)
             prm_dict["Material model"]["Visco Plastic"].update(sediment1_plasticity)
+            if cheap_stokes_steps is not None:
+                stokes = prm_dict.setdefault("Solver parameters", {}).setdefault("Stokes solver parameters", {})
+                stokes["Number of cheap Stokes solver steps"] = str(cheap_stokes_steps)
 
 class FastScapeRule(Rule):
     """
