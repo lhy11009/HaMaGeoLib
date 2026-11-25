@@ -419,6 +419,14 @@ def twod_workflow(pv_output_dir, visualization_dir, steps, times, timesteps):
         plot_twod_basic("solution-%05d" % snapshot, _time, pv_output_dir)
 
 
+def place_fastscape_colorbar(scalar_bar, bottom):
+    """Stack vertical color bars in the right-hand strip of the oblique view."""
+    scalar_bar.Orientation = 'Vertical'
+    scalar_bar.WindowLocation = 'Any Location'
+    scalar_bar.Position = [0.77, bottom]
+    scalar_bar.ScalarBarLength = 0.34
+
+
 def fit_fastscape_camera(render_view, resolution, model, surface):
     """Fit the oblique view to both datasets while reserving room for labels."""
     from itertools import product
@@ -440,9 +448,9 @@ def fit_fastscape_camera(render_view, resolution, model, surface):
     width, height, depth = upper - lower
     aspect = resolution[0] / resolution[1]
 
-    # Use 94% of the width and the vertical band from 15% to 95% of the canvas.
-    scale = float(np.maximum(width / (2 * aspect * 0.94), height / (2 * 0.80)))
-    center[1] -= 0.10 * scale
+    # Fit within x = 0.03–0.72 and y = 0.05–0.95 of the canvas.
+    scale = float(np.maximum(width / (2 * aspect * 0.69), height / (2 * 0.90)))
+    center[0] += 0.25 * scale * aspect
     focal_point = center @ basis
     render_view.InteractionMode = '2D'
     render_view.CameraParallelProjection = 1
@@ -701,13 +709,15 @@ def plot_twod_basic(source_name, _time, pv_output_dir):
         field, fieldLUT = set_viscosity_plot(sourceDisplay, 1e18, 1e24)
         scalarBar = set_viscosity_colorbar(renderView1, fieldLUT, position=[0.05, 0.05])
 
-        if INCLUDE_FASTSCAPE: 
+        if INCLUDE_FASTSCAPE:
+            place_fastscape_colorbar(scalarBar, 0.55)
             sourceDisplayF = Show(_sourceF, renderView1, 'GeometryRepresentation')
             fit_fastscape_camera(renderView1, layout_resolution, _source, _sourceF)
 
             # set topography plot
             field, fieldLUT = set_fastscape_topography_plot(sourceDisplayF)
-            scalarBar = set_fastscape_topography_colorbar(renderView1, fieldLUT, position=[0.6, 0.05])
+            scalarBar = set_fastscape_topography_colorbar(renderView1, fieldLUT)
+            place_fastscape_colorbar(scalarBar, 0.10)
 
             fig_path = os.path.join(pv_output_dir, "PLOT_TYPE_topography_t%.4e.pdf" % (_time))
             fig_png_path = os.path.join(pv_output_dir, "PLOT_TYPE_topography_t%.4e.png" % (_time))
@@ -724,7 +734,8 @@ def plot_twod_basic(source_name, _time, pv_output_dir):
             Hide(_sourceF, renderView1)
             rate_display = Show(rate_source, renderView1, 'GeometryRepresentation')
             field, fieldLUT = set_fastscape_erosion_rate_plot(rate_display)
-            scalarBar = set_fastscape_erosion_rate_colorbar(renderView1, fieldLUT, position=[0.6, 0.05])
+            scalarBar = set_fastscape_erosion_rate_colorbar(renderView1, fieldLUT)
+            place_fastscape_colorbar(scalarBar, 0.10)
             HideScalarBarIfNotNeeded(fieldLUT0, renderView1) # hide previous colorbar
             erosion_rate_contour = add_optional_fastscape_contour(
                 _sourceF, "erosion_rate", 1e-3, renderView1,
@@ -744,7 +755,8 @@ def plot_twod_basic(source_name, _time, pv_output_dir):
             # set total erosion plot
             fieldLUT0 = fieldLUT
             field, fieldLUT = set_fastscape_total_erosion_plot(sourceDisplayF)
-            scalarBar = set_fastscape_total_erosion_colorbar(renderView1, fieldLUT, position=[0.6, 0.05])
+            scalarBar = set_fastscape_total_erosion_colorbar(renderView1, fieldLUT)
+            place_fastscape_colorbar(scalarBar, 0.10)
             HideScalarBarIfNotNeeded(fieldLUT0, renderView1) # hide previous colorbar
             total_erosion_contour = add_optional_fastscape_contour(
                 _sourceF, "total_erosion", 1e3, renderView1,
@@ -768,9 +780,8 @@ def plot_twod_basic(source_name, _time, pv_output_dir):
             field, fieldLUT = set_fastscape_total_sedimentation_plot(
                 sourceDisplayFPG
             )
-            scalarBar = set_fastscape_total_sedimentation_colorbar(
-                renderView1, fieldLUT, position=[0.6, 0.05]
-            )
+            scalarBar = set_fastscape_total_sedimentation_colorbar(renderView1, fieldLUT)
+            place_fastscape_colorbar(scalarBar, 0.10)
             sedimentation_contour = add_optional_fastscape_contour(
                 _sourceFPG, "sedimentation", -1e3, renderView1,
                 registration_name="sedimentation_minus_1e3"
