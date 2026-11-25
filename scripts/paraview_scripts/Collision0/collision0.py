@@ -419,6 +419,39 @@ def twod_workflow(pv_output_dir, visualization_dir, steps, times, timesteps):
         plot_twod_basic("solution-%05d" % snapshot, _time, pv_output_dir)
 
 
+def fit_fastscape_camera(render_view, resolution, model, surface):
+    """Fit the oblique view to both datasets while reserving room for labels."""
+    from itertools import product
+
+    view_back = np.ones(3) / np.sqrt(3)
+    view_up = np.array([-1, 2, -1]) / np.sqrt(6)
+    view_right = np.cross(view_up, view_back)
+    basis = np.array([view_right, view_up, view_back])
+
+    corners = []
+    for source in (model, surface):
+        source.UpdatePipeline()
+        bounds = source.GetDataInformation().GetBounds()
+        corners.extend(product(bounds[:2], bounds[2:4], bounds[4:6]))
+    projected = np.asarray(corners) @ basis.T
+    lower = projected.min(axis=0)
+    upper = projected.max(axis=0)
+    center = (lower + upper) / 2
+    width, height, depth = upper - lower
+    aspect = resolution[0] / resolution[1]
+
+    # Use 94% of the width and the vertical band from 15% to 95% of the canvas.
+    scale = float(np.maximum(width / (2 * aspect * 0.94), height / (2 * 0.80)))
+    center[1] -= 0.10 * scale
+    focal_point = center @ basis
+    render_view.InteractionMode = '2D'
+    render_view.CameraParallelProjection = 1
+    render_view.CameraFocalPoint = focal_point.tolist()
+    render_view.CameraPosition = (focal_point + (depth + 4 * scale) * view_back).tolist()
+    render_view.CameraViewUp = view_up.tolist()
+    render_view.CameraParallelScale = scale
+
+
 def plot_twod_basic(source_name, _time, pv_output_dir):
 
     # Reclassify sediment1 even for final VTU files made by older post-processing.
@@ -653,7 +686,6 @@ def plot_twod_basic(source_name, _time, pv_output_dir):
 
     if "PLOT_TYPE" == "full_domain":
 
-        # adjust cammera to an orthoganal position
         layout_resolution = (1350, 704)
 
         if ANIMATION:
@@ -661,15 +693,7 @@ def plot_twod_basic(source_name, _time, pv_output_dir):
             sourceDisplay.DataAxesGrid.GridAxesVisibility = 1
 
         layout1 = GetLayout()
-        layout1.SetSize((layout_resolution[0], layout_resolution[1]))
-
-        # adjust camera setup
-        # Camera position is adjusted relative to the position of the right and top boundary
-        renderView1.InteractionMode = '2D'
-        renderView1.CameraPosition = [9156148.523443608 - 5500e3 + RIGHT, 8267916.494211691 - 2000e3 + TOP, 6066660.785268369]
-        renderView1.CameraFocalPoint = [2442318.849651574 - 5500e3 + RIGHT, 1554086.8204196477 - 2000e3 + TOP, -647168.8885236793]
-        renderView1.CameraViewUp=[-0.4082482904638625, 0.816496580927726, -0.4082482904638639]
-        renderView1.CameraParallelScale = 1698912.7130920088  # scale to the length
+        layout1.SetSize(layout_resolution)
 
         # turn on viscosity plot for the main source
         # and the topography fro the fastscape source
@@ -679,6 +703,7 @@ def plot_twod_basic(source_name, _time, pv_output_dir):
 
         if INCLUDE_FASTSCAPE: 
             sourceDisplayF = Show(_sourceF, renderView1, 'GeometryRepresentation')
+            fit_fastscape_camera(renderView1, layout_resolution, _source, _sourceF)
 
             # set topography plot
             field, fieldLUT = set_fastscape_topography_plot(sourceDisplayF)
