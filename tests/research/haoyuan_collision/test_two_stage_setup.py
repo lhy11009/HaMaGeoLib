@@ -366,10 +366,17 @@ def test_two_stage_notebook_named_outputs(tmp_path):
                 node.value = ast.Call(func=ast.Name(id="Path", ctx=ast.Load()),
                                       args=[ast.Constant(str(base))], keywords=[])
             elif node.targets[0].id == "two_stage_config":
+                notebook_config = {ast.literal_eval(key): value
+                                   for key, value in zip(node.value.keys, node.value.values)}
+                unknown = set(notebook_config) - set(TwoStageRule.requires)
+                assert not unknown, f"Unrecognized notebook options: {sorted(unknown)}"
+                notebook_cheap_steps = ast.literal_eval(
+                    notebook_config["second_stage_cheap_stokes_steps"])
                 node.value = ast.parse(repr({
                     "two_stage_base_case": str(base), "second_stage_start_time": 2e6,
                     "second_stage_earliest_time": None, "second_stage_convergence": 0.04,
                     "second_stage_sp_velocity": 0.02,
+                    "second_stage_cheap_stokes_steps": notebook_cheap_steps,
                 }), mode="eval").body
     ast.fix_missing_locations(tree)
     exec(compile(tree, str(notebook), "exec"), {})
@@ -377,6 +384,9 @@ def test_two_stage_notebook_named_outputs(tmp_path):
     with (base / f"case_two_stage_{name}.prm").open() as stream:
         prm = parse_parameters_to_dict(stream, format_entry=True)
     assert prm["Output directory"] == f"output_{name}"
+    if notebook_cheap_steps is not None:
+        assert prm["Solver parameters"]["Stokes solver parameters"][
+            "Number of cheap Stokes solver steps"] == str(notebook_cheap_steps)
     script = base / f"copy_restart_{name}.sh"
     assert script.is_file()
     assert f"output_{name}/restart" in script.read_text()
