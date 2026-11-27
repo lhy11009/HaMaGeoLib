@@ -260,6 +260,7 @@ def TwoStageNameFromVariables(variables: dict, *, prefix="", use_all=True, use_k
         ("second_stage_start_time", "St", lambda value: f"{value / 1e6:.1f}Ma"),
         ("second_stage_convergence", "Cv", lambda value: f"{value:.2e}"),
         ("second_stage_sp_velocity", "Sp", lambda value: f"{value:.2e}"),
+        ("second_stage_fastscape_rate_factor", "FSr", lambda value: f"{value:.2e}"),
         ("second_stage_sediment1_friction_factor", "Sed1F", lambda value: f"{value:.2e}"),
         ("second_stage_additional_upper_crust_scaling_factor", "UCa", lambda value: f"{value:.2e}"),
         ("second_stage_additional_lower_crust_scaling_factor", "LCa", lambda value: f"{value:.2e}"),
@@ -3509,7 +3510,7 @@ class TwoStageRule(Rule):
                 "second_stage_additional_upper_crust_scaling_factor",
                 "second_stage_additional_lower_crust_scaling_factor",
                 "second_stage_sediments_use_upper_crust_prefactors", "second_stage_sediment1_friction_factor",
-                "second_stage_cheap_stokes_steps"]
+                "second_stage_cheap_stokes_steps", "second_stage_fastscape_rate_factor"]
 
     defaults = {"two_stage_base_case": "",
                 "second_stage_convergence": 0.04, 
@@ -3521,12 +3522,14 @@ class TwoStageRule(Rule):
                 "second_stage_sediments_use_upper_crust_prefactors": False,
                 "second_stage_sediment1_friction_factor": None,
                 "second_stage_cheap_stokes_steps": None,
+                "second_stage_fastscape_rate_factor": None,
                 "second_stage_convergence_tolerance": 0.001,
                 "second_stage_far_field_range": 500e3,
                 "second_stage_far_field_distance": 1000e3,
                 "second_stage_prescribe_y_motion": True}
 
     requires_comments = {"second_stage_sediment1_friction_factor": "Second stage only: set phase-zero sediment1 tan(friction angle) and cohesion to this factor times the background phase-zero values. Cap sediment1 cohesion at crust_upper phase-zero cohesion. None preserves inherited plasticity; zero disables friction and cohesion. Preserve deeper phases and creep laws.",
+                         "second_stage_fastscape_rate_factor": "Multiply inherited Fastscape bedrock diffusivity and incision rate (including an active kf distribution function) by this nonnegative finite factor. None preserves inherited settings; 0.1 reduces both rates tenfold. Marine transport and other parameters are unchanged.",
                          "second_stage_cheap_stokes_steps": "Second-stage cheap Stokes iteration limit. A nonnegative integer overrides Number of cheap Stokes solver steps; zero skips the cheap solver. None preserves the inherited solver settings.",
                          "second_stage_convergence": "This is the constrained convergence for the second stage",
                          "second_stage_convergence_tolerance": "Looking for convergence value by this tolerance",
@@ -3565,6 +3568,13 @@ class TwoStageRule(Rule):
         second_stage_far_field_range = config["second_stage_far_field_range"]
         second_stage_far_field_distance = config["second_stage_far_field_distance"]
         second_stage_prescribe_y_motion = config["second_stage_prescribe_y_motion"]
+        fastscape_rate_factor = config["second_stage_fastscape_rate_factor"]
+        if fastscape_rate_factor is not None:
+            my_assert(
+                isinstance(fastscape_rate_factor, (int, float, np.integer, np.floating))
+                and not isinstance(fastscape_rate_factor, (bool, np.bool_))
+                and np.isfinite(fastscape_rate_factor) and fastscape_rate_factor >= 0.,
+                ValueError, "second_stage_fastscape_rate_factor must be nonnegative and finite, or None")
         cheap_stokes_steps = config["second_stage_cheap_stokes_steps"]
         if cheap_stokes_steps is not None:
             my_assert(
@@ -3636,6 +3646,30 @@ class TwoStageRule(Rule):
                         else min(second_stage_sediment1_friction_factor * reference,
                                  values["crust_upper"][0]))
                     sediment1_plasticity[entry] = format_composition_entry(values)
+
+            scaled_erosional_parameters = None
+            if fastscape_rate_factor is not None:
+                fastscape = prm_dict.get("Mesh deformation", {}).get("Fastscape", {})
+                my_assert("Erosional parameters" in fastscape, ValueError,
+                          "second_stage_fastscape_rate_factor requires Fastscape erosional parameters")
+                if fastscape_rate_factor != 1.0:
+                    erosion = deepcopy(fastscape["Erosional parameters"])
+                    my_assert("Bedrock diffusivity" in erosion, ValueError,
+                              "second_stage_fastscape_rate_factor requires Bedrock diffusivity")
+                    erosion["Bedrock diffusivity"] = str(
+                        float(erosion["Bedrock diffusivity"]) * fastscape_rate_factor)
+                    if str(erosion.get("Use kf distribution function", "false")).lower() == "true":
+                        function = erosion.get("kf distribution function", {})
+                        my_assert("Function expression" in function, ValueError,
+                                  "second_stage_fastscape_rate_factor requires the active kf function expression")
+                        function["Function expression"] = (
+                            f"({function['Function expression']}) * {float(fastscape_rate_factor)}")
+                    else:
+                        my_assert("Bedrock river incision rate" in erosion, ValueError,
+                                  "second_stage_fastscape_rate_factor requires Bedrock river incision rate")
+                        erosion["Bedrock river incision rate"] = str(
+                            float(erosion["Bedrock river incision rate"]) * fastscape_rate_factor)
+                    scaled_erosional_parameters = erosion
 
             if (second_stage_start_time is None) == (second_stage_earliest_time is None):
                 raise ValueError("Set exactly one of second_stage_start_time and second_stage_earliest_time; the other must be None")
@@ -3723,6 +3757,8 @@ class TwoStageRule(Rule):
                 prm_dict["Material model"]["Visco Plastic"]["Prefactors for dislocation creep"] = scaled_prefactors
             prm_dict["Material model"]["Visco Plastic"].update(sediment_prefactors)
             prm_dict["Material model"]["Visco Plastic"].update(sediment1_plasticity)
+            if scaled_erosional_parameters is not None:
+                prm_dict["Mesh deformation"]["Fastscape"]["Erosional parameters"] = scaled_erosional_parameters
             if cheap_stokes_steps is not None:
                 stokes = prm_dict.setdefault("Solver parameters", {}).setdefault("Stokes solver parameters", {})
                 stokes["Number of cheap Stokes solver steps"] = str(cheap_stokes_steps)

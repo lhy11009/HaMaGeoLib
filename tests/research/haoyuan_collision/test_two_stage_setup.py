@@ -525,3 +525,90 @@ def test_second_stage_cheap_stokes_steps_disabled():
     prm = {}
     rule.apply(config, prm, {}, {})
     assert prm == {}
+
+
+FASTSCAPE_FACTOR = "second_stage_fastscape_rate_factor"
+
+
+@pytest.mark.parametrize("factor", [None, 0.0, 0.1, 1.0, 2.0])
+@pytest.mark.parametrize("function_rate", [False, True])
+@pytest.mark.parametrize("direct_time", [False, True])
+def test_second_stage_fastscape_rates(two_stage_case, tmp_path, factor, function_rate, direct_time):
+    rule, config, prm, wb, context, case_dir = two_stage_case
+    assert config[FASTSCAPE_FACTOR] is None
+    config[FASTSCAPE_FACTOR] = factor
+    if direct_time:
+        config.update(second_stage_start_time=14e6, second_stage_earliest_time=None,
+                      second_stage_sp_velocity=0.03)
+    fastscape = prm["Mesh deformation"]["Fastscape"]
+    erosion = fastscape["Erosional parameters"]
+    if not function_rate:
+        erosion["Use kf distribution function"] = "false"
+        erosion["Bedrock river incision rate"] = "3e-7"
+    before = copy.deepcopy(prm)
+    base_bytes = (case_dir / "case.prm").read_bytes()
+    rule.apply(config, prm, wb, context)
+    erosion = fastscape["Erosional parameters"]
+    if factor is None or factor == 1:
+        assert fastscape == before["Mesh deformation"]["Fastscape"]
+    else:
+        original = before["Mesh deformation"]["Fastscape"]["Erosional parameters"]
+        assert float(erosion["Bedrock diffusivity"]) == pytest.approx(
+            factor * float(original["Bedrock diffusivity"]))
+        if function_rate:
+            assert erosion["kf distribution function"]["Function expression"] == (
+                f"({original['kf distribution function']['Function expression']}) * {factor}")
+            assert erosion["kf distribution function"]["Function constants"] == (
+                original["kf distribution function"]["Function constants"])
+            assert erosion["kf distribution function"]["Variable names"] == (
+                original["kf distribution function"]["Variable names"])
+        else:
+            assert float(erosion["Bedrock river incision rate"]) == pytest.approx(factor * 3e-7)
+            assert erosion["kf distribution function"] == original["kf distribution function"]
+        assert fastscape["Marine parameters"] == before["Mesh deformation"]["Fastscape"]["Marine parameters"]
+        for entry in original:
+            if entry not in ("Bedrock diffusivity", "Bedrock river incision rate", "kf distribution function"):
+                assert erosion[entry] == original[entry]
+    assert prm["Material model"] == before["Material model"]
+    assert (case_dir / "case.prm").read_bytes() == base_bytes
+    path = tmp_path / "scaled_fastscape.prm"
+    with path.open("w") as stream:
+        save_parameters_from_dict(stream, prm)
+    with path.open() as stream:
+        assert parse_parameters_to_dict(stream, format_entry=True)["Mesh deformation"] == prm["Mesh deformation"]
+
+
+@pytest.mark.parametrize("factor", [-1, float("nan"), float("inf"), True, "0.1"])
+def test_second_stage_fastscape_invalid_factor(two_stage_case, factor):
+    rule, config, prm, wb, context, _ = two_stage_case
+    config[FASTSCAPE_FACTOR] = factor
+    before = copy.deepcopy(prm)
+    with pytest.raises(ValueError, match=FASTSCAPE_FACTOR):
+        rule.apply(config, prm, wb, context)
+    assert prm == before
+
+
+def test_second_stage_fastscape_requires_fastscape(two_stage_case):
+    rule, config, prm, wb, context, _ = two_stage_case
+    config[FASTSCAPE_FACTOR] = 0.1
+    prm["Mesh deformation"].pop("Fastscape")
+    before = copy.deepcopy(prm)
+    with pytest.raises(ValueError, match="Fastscape"):
+        rule.apply(config, prm, wb, context)
+    assert prm == before
+
+
+def test_second_stage_fastscape_scaling_disabled():
+    rule = TwoStageRule()
+    config = {FASTSCAPE_FACTOR: 0.1}
+    rule.add_default(config)
+    prm = {}
+    rule.apply(config, prm, {}, {})
+    assert prm == {}
+
+
+def test_second_stage_fastscape_name():
+    from hamageolib.research.haoyuan_collision0.config import TwoStageNameFromVariables
+    assert TwoStageNameFromVariables({FASTSCAPE_FACTOR: 0.1}) == "FSr1.00e-01"
+    assert TwoStageNameFromVariables({FASTSCAPE_FACTOR: None}) == ""
+    assert TwoStageNameFromVariables({FASTSCAPE_FACTOR: 0.1}, use_all=False) == ""
