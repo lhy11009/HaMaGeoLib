@@ -1,4 +1,5 @@
 import os
+import warnings
 import numpy as np
 import pandas as pd
 import time
@@ -1668,13 +1669,41 @@ def ProcessVtuFileTwoDStep(case_path, pvtu_step, Case_Options, *,
     return outputs
 
 
-def orogen_suture_center(summary, index):
-    """Return the finite shallow suture X used by orogen cameras and profiles."""
-    if "suture_shallow_x" not in summary or not np.isfinite(summary.loc[index, "suture_shallow_x"]):
-        raise ValueError(
-            "Missing finite suture_shallow_x for the orogen snapshot. "
-            "Run particle post-processing or backfill_suture_shallow_x(export=True), then reload the summary.")
-    return float(summary.loc[index, "suture_shallow_x"])
+def orogen_suture_center(summary, index, *, include_particles=None,
+                        allow_trench_center_fallback=False):
+    """Select an orogen center, requiring explicit permission for a trench fallback.
+
+    A finite suture always takes precedence. The fallback requires both
+    ``include_particles=False`` and ``allow_trench_center_fallback=True``;
+    omitted particle configuration keeps the strict default behavior.
+    """
+    def finite_coordinate(column):
+        try:
+            value = float(summary.loc[index, column])
+        except (KeyError, TypeError, ValueError):
+            return None
+        return value if np.isfinite(value) else None
+
+    suture = finite_coordinate("suture_shallow_x")
+    if suture is not None:
+        return suture
+    if include_particles is False and allow_trench_center_fallback is True:
+        trench = finite_coordinate("trench_center_50")
+        if trench is None:
+            raise ValueError(
+                "Orogen trench-center fallback requires finite trench_center_50 "
+                "for the selected snapshot. Run slab post-processing and reload the summary.")
+        warnings.warn(
+            f"Missing finite suture_shallow_x; using trench_center_50={trench} m "
+            "as the orogen plot center because particles are disabled and "
+            "ALLOW_TRENCH_CENTER_FALLBACK=True. This is not a suture estimate.",
+            UserWarning, stacklevel=2)
+        return trench
+    raise ValueError(
+        "Missing finite suture_shallow_x for the orogen snapshot. "
+        "Run particle post-processing or backfill_suture_shallow_x(export=True), then reload the summary. "
+        "Alternatively, explicitly pass include_particles=False and set "
+        "Case_Options.options['ALLOW_TRENCH_CENTER_FALLBACK'] = True to allow a warned trench-center fallback.")
 
 
 def GenerateParaviewScript(case_path, Case_Options, ofile_list, additional_options={}, **kwargs):
@@ -1683,6 +1712,8 @@ def GenerateParaviewScript(case_path, Case_Options, ofile_list, additional_optio
     Inputs:
         ofile_list - a list of file to include in paraview
         additional_options - options to append
+        include_particles - explicit particle-processing setting; omitted keeps strict suture checks
+        ALLOW_TRENCH_CENTER_FALLBACK in Case_Options.options defaults to False
     '''
     animation = kwargs.get("animation", False)
     require_base = kwargs.get('require_base', True)
@@ -1712,7 +1743,10 @@ def GenerateParaviewScript(case_path, Case_Options, ofile_list, additional_optio
             if len(steps) != 1:
                 raise ValueError("Generate orogen scripts one snapshot at a time to select the suture center.")
             index = Case_Options.summary_df.index[Case_Options.summary_df["Vtu step"] == steps[0]][0]
-            Case_Options.options["SUTURE_SHALLOW_X"] = orogen_suture_center(Case_Options.summary_df, index)
+            Case_Options.options["SUTURE_SHALLOW_X"] = orogen_suture_center(
+                Case_Options.summary_df, index,
+                include_particles=kwargs.get("include_particles"),
+                allow_trench_center_fallback=Case_Options.options.get("ALLOW_TRENCH_CENTER_FALLBACK", False))
         if animation:
             Case_Options.options["ANIMATION"] = "True"
         # Generate scripts

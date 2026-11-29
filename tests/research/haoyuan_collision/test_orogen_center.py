@@ -63,3 +63,54 @@ def test_missing_suture_is_actionable(value):
         summary["suture_shallow_x"] = value
     with pytest.raises(ValueError, match="backfill_suture_shallow_x"):
         post_process.orogen_suture_center(summary, 0)
+
+
+@pytest.mark.parametrize("include_particles,allow", [(False, False), (True, True), (None, True)])
+def test_trench_fallback_requires_explicit_permission_and_no_particles(include_particles, allow):
+    summary = pd.DataFrame({"trench_center_50": [3e6]})
+    with pytest.raises(ValueError, match="ALLOW_TRENCH_CENTER_FALLBACK"):
+        post_process.orogen_suture_center(
+            summary, 0, include_particles=include_particles,
+            allow_trench_center_fallback=allow)
+
+
+def test_trench_fallback_warns_without_changing_summary():
+    summary = pd.DataFrame({"suture_shallow_x": [np.nan], "trench_center_50": [3e6]})
+    with pytest.warns(UserWarning, match="trench_center_50.*3000000"):
+        center = post_process.orogen_suture_center(
+            summary, 0, include_particles=False, allow_trench_center_fallback=True)
+    assert center == 3e6
+    assert np.isnan(summary.loc[0, "suture_shallow_x"])
+
+
+@pytest.mark.parametrize("trench", [None, np.nan, np.inf, "invalid"])
+def test_invalid_trench_fallback_is_actionable(trench):
+    summary = pd.DataFrame({"Time": [0.]})
+    if trench is not None:
+        summary["trench_center_50"] = trench
+    with pytest.raises(ValueError, match="finite trench_center_50"):
+        post_process.orogen_suture_center(
+            summary, 0, include_particles=False, allow_trench_center_fallback=True)
+
+
+def test_valid_suture_takes_precedence_over_allowed_fallback():
+    summary = pd.DataFrame({"suture_shallow_x": [2e6], "trench_center_50": [3e6]})
+    assert post_process.orogen_suture_center(
+        summary, 0, include_particles=False, allow_trench_center_fallback=True) == 2e6
+
+
+def test_generator_uses_explicit_fallback_option(tmp_path):
+    from types import SimpleNamespace
+    case = SimpleNamespace(
+        paraview_dir=str(tmp_path),
+        options={"PLOT_TYPE": "orogen", "GRAPHICAL_STEPS": [20],
+                 "ALLOW_TRENCH_CENTER_FALLBACK": True},
+        summary_df=pd.DataFrame({"Vtu step": [20], "trench_center_50": [3e6]}),
+        read_contents=lambda *args: None,
+        substitute=lambda: None,
+        save=lambda path: path,
+    )
+    with pytest.warns(UserWarning, match="trench_center_50"):
+        post_process.GenerateParaviewScript(
+            str(tmp_path), case, ["collision0.py"], include_particles=False)
+    assert case.options["SUTURE_SHALLOW_X"] == 3e6
