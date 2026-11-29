@@ -531,7 +531,7 @@ FASTSCAPE_FACTOR = "second_stage_fastscape_rate_factor"
 
 
 @pytest.mark.parametrize("factor", [None, 0.0, 0.1, 1.0, 2.0])
-@pytest.mark.parametrize("function_rate", [False, True])
+@pytest.mark.parametrize("function_rate", [None, "delayed", "generic"])
 @pytest.mark.parametrize("direct_time", [False, True])
 def test_second_stage_fastscape_rates(two_stage_case, tmp_path, factor, function_rate, direct_time):
     rule, config, prm, wb, context, case_dir = two_stage_case
@@ -542,9 +542,11 @@ def test_second_stage_fastscape_rates(two_stage_case, tmp_path, factor, function
                       second_stage_sp_velocity=0.03)
     fastscape = prm["Mesh deformation"]["Fastscape"]
     erosion = fastscape["Erosional parameters"]
-    if not function_rate:
+    if function_rate is None:
         erosion["Use kf distribution function"] = "false"
         erosion["Bedrock river incision rate"] = "3e-7"
+    elif function_rate == "generic":
+        erosion["kf distribution function"]["Function expression"] = "IR0 + x"
     before = copy.deepcopy(prm)
     base_bytes = (case_dir / "case.prm").read_bytes()
     rule.apply(config, prm, wb, context)
@@ -555,13 +557,20 @@ def test_second_stage_fastscape_rates(two_stage_case, tmp_path, factor, function
         original = before["Mesh deformation"]["Fastscape"]["Erosional parameters"]
         assert float(erosion["Bedrock diffusivity"]) == pytest.approx(
             factor * float(original["Bedrock diffusivity"]))
-        if function_rate:
-            assert erosion["kf distribution function"]["Function expression"] == (
-                f"({original['kf distribution function']['Function expression']}) * {factor}")
-            assert erosion["kf distribution function"]["Function constants"] == (
-                original["kf distribution function"]["Function constants"])
-            assert erosion["kf distribution function"]["Variable names"] == (
-                original["kf distribution function"]["Variable names"])
+        if function_rate is not None:
+            function = erosion["kf distribution function"]
+            original_function = original["kf distribution function"]
+            if function_rate == "delayed":
+                assert function["Function expression"] == original_function["Function expression"]
+                t0, ir0 = function["Function constants"].split(",")
+                assert t0 == "t0=1.00e+06"
+                assert ir0.strip().startswith("IR0=")
+                assert float(ir0.split("=")[1]) == pytest.approx(factor * 3e-7)
+            else:
+                assert function["Function expression"] == (
+                    f"({original_function['Function expression']}) * {factor}")
+                assert function["Function constants"] == original_function["Function constants"]
+            assert function["Variable names"] == original_function["Variable names"]
         else:
             assert float(erosion["Bedrock river incision rate"]) == pytest.approx(factor * 3e-7)
             assert erosion["kf distribution function"] == original["kf distribution function"]

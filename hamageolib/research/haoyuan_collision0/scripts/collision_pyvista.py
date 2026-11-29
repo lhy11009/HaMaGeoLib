@@ -25,7 +25,9 @@ local_dir_2d = os.path.join(local_Collision_dir,
 # second_stage_tag = "St20.0Ma_Cv5.00e-02_Sp3.00e-02"
 # second_stage_tag = "St20.0Ma_Cv5.00e-02_Sp0.00e+00_UCa1.00e-02_LCa1.00e-02"
 # second_stage_tag = "St20.0Ma_Cv5.00e-02_Sp0.00e+00_Sed1F1.00e-01"
-second_stage_tag = "St20.0Ma_Cv5.00e-02_Sp0.00e+00_Sed1F3.00e-01"
+# second_stage_tag = "St20.0Ma_Cv5.00e-02_Sp0.00e+00_Sed1F3.00e-01"
+# second_stage_tag = "St20.0Ma_Cv5.00e-02_Sp0.00e+00_Sed1F1.00e-01_UCa1.00e-03_LCa1.00e-03"
+second_stage_tag = "St20.0Ma_Cv5.00e-02_Sp0.00e+00_FSr1.00e-01_Sed1F1.00e-01_UCa1.00e-02_LCa1.00e-02"
 
 # if min and max steps are given, then only perform analysis for steps in between,
 # otherwise, loop for all the visualization steps

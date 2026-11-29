@@ -1,5 +1,6 @@
 import os
 import json
+import re
 import numpy as np
 from pathlib import Path
 from copy import deepcopy
@@ -3662,8 +3663,20 @@ class TwoStageRule(Rule):
                         function = erosion.get("kf distribution function", {})
                         my_assert("Function expression" in function, ValueError,
                                   "second_stage_fastscape_rate_factor requires the active kf function expression")
-                        function["Function expression"] = (
-                            f"({function['Function expression']}) * {float(fastscape_rate_factor)}")
+                        expression = function["Function expression"]
+                        if "".join(expression.split()) == "(t>t0)?IR0:0.0":
+                            constants = function.get("Function constants", "")
+                            scaled_constants, replacements = re.subn(
+                                r"(^|,)(\s*IR0\s*=\s*)([^,]+)",
+                                lambda match: (match[1] + match[2]
+                                               + str(float(match[3]) * fastscape_rate_factor)),
+                                constants)
+                            my_assert(replacements == 1, ValueError,
+                                      "The delayed kf distribution function requires one IR0 constant")
+                            function["Function constants"] = scaled_constants
+                        else:
+                            function["Function expression"] = (
+                                f"({expression}) * {float(fastscape_rate_factor)}")
                     else:
                         my_assert("Bedrock river incision rate" in erosion, ValueError,
                                   "second_stage_fastscape_rate_factor requires Bedrock river incision rate")
