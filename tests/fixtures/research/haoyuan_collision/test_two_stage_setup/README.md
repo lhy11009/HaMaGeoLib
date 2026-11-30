@@ -8,7 +8,9 @@ Snapshot taken on 2026-11-09 from:
 
 `base_case/case.wb` and `summary.csv` are unmodified copies. `case.prm`
 has tabs expanded to spaces and extra trailing blank lines removed; its
-parameter values are retained.
+physical parameter values are retained. Initial-model selection now uses
+`List of model names`, and particle remapping explicitly selects `all`
+compositional fields to target the current ASPECT interface.
 `base_case/output/statistics` retains the source visualization rows and only
 the time-step, time, and visualization-filename columns required by
 `CASE_OPTIONS_TWOD`. Simulation grids, logs, and other outputs are omitted.

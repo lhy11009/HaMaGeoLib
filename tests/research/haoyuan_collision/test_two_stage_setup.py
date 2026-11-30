@@ -621,3 +621,14 @@ def test_second_stage_fastscape_name():
     assert TwoStageNameFromVariables({FASTSCAPE_FACTOR: 0.1}) == "FSr1.00e-01"
     assert TwoStageNameFromVariables({FASTSCAPE_FACTOR: None}) == ""
     assert TwoStageNameFromVariables({FASTSCAPE_FACTOR: 0.1}, use_all=False) == ""
+
+
+def test_second_stage_updates_inherited_initial_model_selectors(two_stage_case):
+    rule, config, prm, wb, context, case_dir = two_stage_case
+    for name in ['Initial temperature model', 'Initial composition model']:
+        prm[name].pop('List of model names', None)
+        prm[name]['Model name'] = 'world builder'
+    rule.apply(config, prm, wb, context)
+    for name in ['Initial temperature model', 'Initial composition model']:
+        assert 'Model name' not in prm[name]
+        assert prm[name]['List of model names'] == 'world builder'

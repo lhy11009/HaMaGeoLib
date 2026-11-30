@@ -150,7 +150,7 @@ subsection Formulation
 end
 
 subsection Initial temperature model
-  set Model name = world builder
+  set List of model names = world builder
 end
 
 subsection Boundary temperature model

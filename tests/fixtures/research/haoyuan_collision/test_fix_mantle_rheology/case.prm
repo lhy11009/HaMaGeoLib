@@ -23,7 +23,6 @@ subsection Solver parameters
         set Use full A block as preconditioner = true
         set Linear solver tolerance = 1.0e-04
         set Maximum number of expensive Stokes solver steps = 0
-        set Skip expensive stokes solver = true
     end
     subsection Operator splitting parameters
         set Reaction solver type = fixed step
@@ -132,7 +131,7 @@ end
 
 
 subsection Initial temperature model
-    set Model name = world builder
+    set List of model names = world builder
 end
 
 
@@ -281,9 +280,10 @@ subsection Postprocess
     end
 end
 
+set Linear solver failure strategy = continue with nonlinear solver
 
 subsection Prescribed solution
-    set List of model names = velocity function, temperature from initial
+    set List of model names = velocity function, initial temperature
     subsection Velocity function
         subsection Indicator function
             set Variable names = x, y
@@ -296,7 +296,7 @@ subsection Prescribed solution
             set Function expression = (x>x1)&&(x<x2)? vx: vx_ov; (x>x1)&&(x<x2)? vy:vy_ov
         end
     end
-    subsection Temperature from initial
+    subsection Initial temperature
         subsection Indicator function
             set Variable names = x, y
             set Function constants = cwidth = 500e3, cdepth = 200e3, ymax = 1000e3, xmax = 5500e3

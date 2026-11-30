@@ -106,7 +106,6 @@
   "bedrock_diffusivity": 0.01,
   "fix_surface_mesh_resolution": true,
   "include_topography_output": true,
-  "use_rebased_branch": true,
   "customize_corner_temperature_fix": false,
   "customize_corner_temperature_fix_width": 100000.0,
   "customize_corner_temperature_fix_depth": 100000.0,

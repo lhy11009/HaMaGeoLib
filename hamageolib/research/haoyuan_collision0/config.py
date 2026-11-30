@@ -25,6 +25,37 @@ package_root = Path(__file__).resolve().parents[3]
 
 year = 365 * 24 * 3600.0  # s in year
 
+def _configure_current_aspect_parameters(prm_dict):
+    """Emit current ASPECT selectors for templates and inherited stage inputs."""
+    for name in ("Initial temperature model", "Initial composition model"):
+        section = prm_dict.get(name, {})
+        legacy = section.pop("Model name", None)
+        if legacy is not None and legacy != "unspecified":
+            selected = section.get("List of model names", legacy)
+            if selected != legacy:
+                raise ValueError(f"Conflicting initial-model selectors in {name}")
+            section["List of model names"] = legacy
+
+    prescribed = prm_dict.get("Prescribed solution", {})
+    if "List of model names" in prescribed:
+        names = parse_entry_as_list(prescribed["List of model names"])
+        if "temperature from initial" in names:
+            names = ["initial temperature" if name == "temperature from initial" else name for name in names]
+            prescribed["List of model names"] = format_list_as_entry(names)
+    if "Temperature from initial" in prescribed:
+        prescribed["Initial temperature"] = prescribed.pop("Temperature from initial")
+
+    particle_composition = prm_dict.get("Particles", {}).get("Initial composition", {})
+    if particle_composition.get("Remap composition", "false").lower() == "true":
+        particle_composition.setdefault("Selected compositional fields", "all")
+
+    solver = prm_dict.get("Solver parameters", {}).get("Stokes solver parameters", {})
+    skip = solver.pop("Skip expensive stokes solver", "false")
+    if skip.lower() == "true":
+        solver["Maximum number of expensive Stokes solver steps"] = "0"
+        prm_dict["Linear solver failure strategy"] = "continue with nonlinear solver"
+
+
 def CaseNameFromVariables(variables:dict, *, prefix="", use_all=True, use_keys=[]):
 
     # First add the prefix
@@ -1877,7 +1908,7 @@ class SolverRule(Rule):
     # todo_rebase
     
     requires = ["stokes_solver_type", "skip_expensive_stokes", "max_nonlinear_iterations", "linear_solver_tolerance", "number_of_cheap_Stokes_solver_steps",
-                "GMRES_solver_restart_length", "nonlinear_solver_tolerance", "nonlinear_solver_failure_strategy", "use_rebased_branch"]
+                "GMRES_solver_restart_length", "nonlinear_solver_tolerance", "nonlinear_solver_failure_strategy"]
     
     defaults = {"stokes_solver_type": "block AMG", 
                 "skip_expensive_stokes": False, 
@@ -1886,14 +1917,14 @@ class SolverRule(Rule):
                 "number_of_cheap_Stokes_solver_steps":20000, 
                 "GMRES_solver_restart_length": 1000, 
                 "nonlinear_solver_tolerance": 5e-3,
-                "nonlinear_solver_failure_strategy": "cut timestep size",
-                "use_rebased_branch": False}
+                "nonlinear_solver_failure_strategy": "cut timestep size"}
     
     requires_comments = {"skip_expensive_stokes": "Within a nonlinear solver, Skip the expensive stokes iteration even the cheap one fails and continue next linear iteration."}
 
     provides = []
 
     def apply(self, config, prm_dict, wb_dict, context):
+        _configure_current_aspect_parameters(prm_dict)
         skip_expensive_stokes = config["skip_expensive_stokes"]
         max_nonlinear_iterations = config["max_nonlinear_iterations"]
         linear_solver_tolerance = config["linear_solver_tolerance"]
@@ -1902,7 +1933,6 @@ class SolverRule(Rule):
         stokes_solver_type = config["stokes_solver_type"]
         nonlinear_solver_tolerance = config["nonlinear_solver_tolerance"]
         nonlinear_solver_failure_strategy = config["nonlinear_solver_failure_strategy"]
-        use_rebased_branch = config["use_rebased_branch"]
 
         # configure max nonlinear interations
         prm_dict["Max nonlinear iterations"] = "%d" % max_nonlinear_iterations
@@ -1917,10 +1947,8 @@ class SolverRule(Rule):
 
         # configure solver to skip expensive stokes solves
         if skip_expensive_stokes:
-            if use_rebased_branch:
-                prm_dict["Linear solver failure strategy"] = "continue with nonlinear solver"
-            else:
-                prm_dict["Solver parameters"]["Stokes solver parameters"]["Skip expensive stokes solver"] = "true"
+            prm_dict["Linear solver failure strategy"] = "continue with nonlinear solver"
+            prm_dict["Solver parameters"]["Stokes solver parameters"]["Maximum number of expensive Stokes solver steps"] = "0"
 
 # todo_crust
 class OceanRule(Rule):
@@ -2776,7 +2804,6 @@ class CornerRule(Rule):
                 "customize_corner_temperature": False,
                 "customize_corner_temperature_width": 600e3,
                 "customize_corner_temperature_depth": 100e3,
-                "use_rebased_branch": False,
                 "customize_ridge": False,
                 "chapman_model_surface_heatflux": 0.055,
                 "customize_corner_temperature_fix": False,
@@ -2826,7 +2853,6 @@ viscosity is being prescribed in the region",
         customize_corner_temperature_width = config["customize_corner_temperature_width"]
         customize_corner_temperature_depth = config["customize_corner_temperature_depth"]
         customize_ridge = config["customize_ridge"]
-        use_rebased_branch = config["use_rebased_branch"]
         chapman_model_surface_heatflux = config["chapman_model_surface_heatflux"]
         customize_corner_temperature_fix = config["customize_corner_temperature_fix"]
         customize_corner_temperature_fix_width = config["customize_corner_temperature_fix_width"]
@@ -2880,11 +2906,8 @@ viscosity is being prescribed in the region",
                     "Function expression": "(((y > ymax - cdepth) && ((x < cwidth)||(x > xmax - cwidth)))? 1.0: 0.0)"
                 }
 
-                model_name = "temperature from initial"
-                section_name = "Temperature from initial"
-                if use_rebased_branch:
-                    model_name = "initial temperature"
-                    section_name = "Initial temperature"
+                model_name = "initial temperature"
+                section_name = "Initial temperature"
 
                 try:
                     prescribed_solution = prm_dict["Prescribed solution"]
@@ -3215,6 +3238,7 @@ viscosity is being prescribed in the region",
                 background_idx = len(names_of_fields) + 1 if include_boundary_flow else len(names_of_fields)
                 
                 prm_dict["Particles"]["Initial composition"] = {
+                    "Selected compositional fields": "all",
                     "Remap composition": "true",
                     "From composition function": {
                         "Variable names": "x, y",
@@ -3775,6 +3799,7 @@ class TwoStageRule(Rule):
             if cheap_stokes_steps is not None:
                 stokes = prm_dict.setdefault("Solver parameters", {}).setdefault("Stokes solver parameters", {})
                 stokes["Number of cheap Stokes solver steps"] = str(cheap_stokes_steps)
+            _configure_current_aspect_parameters(prm_dict)
 
 class FastScapeRule(Rule):
     """

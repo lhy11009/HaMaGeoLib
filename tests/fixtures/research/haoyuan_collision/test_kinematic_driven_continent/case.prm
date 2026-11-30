@@ -23,7 +23,6 @@ subsection Solver parameters
         set Use full A block as preconditioner = true
         set Linear solver tolerance = 5.0e-03
         set Maximum number of expensive Stokes solver steps = 0
-        set Skip expensive stokes solver = true
     end
     subsection Operator splitting parameters
         set Reaction solver type = fixed step
@@ -132,7 +131,7 @@ end
 
 
 subsection Initial temperature model
-    set Model name = world builder
+    set List of model names = world builder
 end
 
 
@@ -286,6 +285,7 @@ subsection Postprocess
     end
 end
 
+set Linear solver failure strategy = continue with nonlinear solver
 
 subsection Boundary composition model
     set List of model names = initial composition
