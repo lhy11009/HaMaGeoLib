@@ -9,6 +9,8 @@ latitude_min = -55.0
 latitude_max = -20.0
 longitude_min = 150.0
 longitude_max = 210.0
+# Depths in meters below radius_max, e.g. [100000, 200000].
+depths = []
 
 [resolution]
 radius_spacing = 100000

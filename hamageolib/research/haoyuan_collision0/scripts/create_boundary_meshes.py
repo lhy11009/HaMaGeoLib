@@ -4,6 +4,7 @@ The four meshes use the same sampling layout as ``extract_local_velocity.py``:
 west and east vary in radius and latitude, while north and south vary in
 radius and longitude.  Mesh geometry can be written by itself or populated
 with velocity sampled from a model solution.
+Optional constant-depth surfaces use the same lateral sampling and interpolation.
 """
 
 import argparse
@@ -34,6 +35,7 @@ class BoundaryMeshConfig:
     lateral_spacing: float
     retry_tolerance: float
     use_nearest_valid_point: bool
+    depths: tuple = ()
 
 
 def report_progress(message):
@@ -156,6 +158,23 @@ def load_boundary_mesh_config(config_path):
     uniform_coordinates(*radius_bounds, spacing=radius_spacing)
     uniform_coordinates(*latitude_bounds, spacing=lateral_spacing)
     uniform_coordinates(*longitude_bounds, spacing=lateral_spacing)
+    try:
+        depths = json.loads(
+            parser.get("geometry", "depths", fallback="[]"), parse_int=float
+        )
+    except ValueError as error:
+        raise ValueError(
+            "[geometry] depths must be a JSON array of numbers in meters"
+        ) from error
+    max_depth = radius_bounds[1] - radius_bounds[0]
+    if not isinstance(depths, list) or any(
+        type(depth) is not float or not 0 <= depth <= max_depth for depth in depths
+    ):
+        raise ValueError(
+            f"[geometry] depths must be an array of numbers in [0, {max_depth}] m"
+        )
+    if len(depths) != len(set(depths)):
+        raise ValueError("[geometry] depths must be unique")
     return BoundaryMeshConfig(
         solution,
         output_directory,
@@ -166,6 +185,7 @@ def load_boundary_mesh_config(config_path):
         lateral_spacing,
         retry_tolerance,
         use_nearest_valid_point,
+        tuple(abs(depth) for depth in depths),
     )
 
 
@@ -503,6 +523,49 @@ def _write_boundary_grid(grid, output_path):
         raise OSError(f"failed to write {output_path}")
 
 
+def write_depth_velocity_meshes(config, source_dataset):
+    """Write a sampled longitude–latitude surface for each configured depth."""
+    if not config.depths:
+        return []
+
+    latitudes = uniform_coordinates(*config.latitude_bounds, config.lateral_spacing)
+    longitudes = uniform_coordinates(*config.longitude_bounds, config.lateral_spacing)
+    config.output_directory.mkdir(parents=True, exist_ok=True)
+    outputs = []
+    for depth in config.depths:
+        radius = config.radius_bounds[1] - depth
+        points = vtk.vtkPoints()
+        points.SetDataTypeToDouble()
+        for latitude in latitudes:
+            for longitude in longitudes:
+                points.InsertNextPoint(
+                    spherical_to_cartesian(radius, latitude, longitude)
+                )
+
+        grid = vtk.vtkStructuredGrid()
+        grid.SetDimensions(len(longitudes), len(latitudes), 1)
+        grid.SetPoints(points)
+
+        name = f"chunk_3d_depth_{str(depth).removesuffix('.0')}m"
+        output_path = config.output_directory / f"{name}_mesh.vts"
+        report_progress(
+            f"Interpolating velocity at depth {depth:g} m (radius {radius:g} m)"
+        )
+        interpolated_grid = interpolate_velocity(
+            source_dataset,
+            grid,
+            config.output_directory / f"{name}_invalid_points.csv",
+            config.retry_tolerance,
+            config.use_nearest_valid_point,
+        )
+        _write_boundary_grid(interpolated_grid, output_path)
+        report_progress(f"Created depth mesh: {output_path}")
+        outputs.append(
+            {"depth_m": depth, "radius_m": radius, "mesh": str(output_path.resolve())}
+        )
+    return outputs
+
+
 def write_boundary_meshes(
     output_directory,
     radius_bounds,
@@ -678,6 +741,8 @@ def write_boundary_mesh_metadata(
     longitude_bounds,
     radial_bounds,
     boundary_paths,
+    *,
+    depth_meshes=(),
 ):
     """Write reusable metadata describing processed boundary-mesh outputs."""
     output_directory = Path(output_directory).resolve()
@@ -692,6 +757,8 @@ def write_boundary_mesh_metadata(
             name: str(Path(path).resolve()) for name, path in boundary_paths.items()
         },
     }
+    if depth_meshes:
+        metadata["depth_meshes"] = list(depth_meshes)
     metadata_path = output_directory / BOUNDARY_METADATA_NAME
     metadata_path.write_text(
         json.dumps(metadata, indent=2, sort_keys=True) + "\n",
@@ -702,7 +769,7 @@ def write_boundary_mesh_metadata(
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Write the four structured boundary meshes for a spherical chunk."
+        description="Write structured boundary and optional depth meshes for a spherical chunk."
     )
     parser.add_argument("--config", type=Path, required=True)
     args = parser.parse_args()
@@ -750,6 +817,7 @@ def main():
     )
     for output_path in output_paths.values():
         report_progress(f"Created boundary mesh: {output_path}")
+    depth_meshes = write_depth_velocity_meshes(config, source_dataset)
     report_progress("Writing boundary mesh metadata")
     metadata_path = write_boundary_mesh_metadata(
         config.output_directory,
@@ -757,6 +825,7 @@ def main():
         config.longitude_bounds,
         radial_bounds,
         output_paths,
+        depth_meshes=depth_meshes,
     )
     report_progress(f"Created boundary mesh metadata: {metadata_path}")
     report_progress("Finished boundary mesh processing")

@@ -146,6 +146,43 @@ def test_uniform_coordinates_include_evenly_divisible_bounds():
     assert np.allclose(np.diff(coordinates), 100e3)
 
 
+@pytest.mark.parametrize("depths", ["[100000, 100000]", "[-1]", "[1600001]", "[true]", "100000"])
+def test_config_rejects_invalid_depths(tmp_path, depths):
+    config_path = tmp_path / "boundary_mesh_config.txt"
+    write_boundary_mesh_config(config_path)
+    source = config_path.read_text()
+    config_path.write_text(source.replace("[geometry]", f"[geometry]\ndepths = {depths}"))
+
+    with pytest.raises(ValueError, match="depths"):
+        load_boundary_mesh_config(config_path)
+
+
+def test_depth_meshes_sample_constant_radius_surfaces(tmp_path):
+    config_path = tmp_path / "boundary_mesh_config.txt"
+    write_boundary_mesh_config(config_path, output_directory=str(tmp_path))
+    source = config_path.read_text()
+    config_path.write_text(source.replace("[geometry]", "[geometry]\ndepths = [0, 125000]"))
+    config = load_boundary_mesh_config(config_path)
+    outputs = boundary_meshes.write_depth_velocity_meshes(
+        config, create_linear_velocity_source()
+    )
+
+    assert [output["depth_m"] for output in outputs] == [0, 125000]
+    for output in outputs:
+        reader = vtk.vtkXMLStructuredGridReader()
+        reader.SetFileName(output["mesh"])
+        reader.Update()
+        grid = reader.GetOutput()
+        dimensions = [0, 0, 0]
+        grid.GetDimensions(dimensions)
+        assert dimensions == [25, 15, 1]
+        xyz = np.array([grid.GetPoint(i) for i in range(grid.GetNumberOfPoints())])
+        assert np.allclose(np.linalg.norm(xyz, axis=1), 6360000 - output["depth_m"])
+        velocity = grid.GetPointData().GetArray("velocity")
+        sampled = np.array([velocity.GetTuple3(i) for i in range(grid.GetNumberOfPoints())])
+        assert np.allclose(sampled, xyz * [1, 2, 3])
+
+
 def test_uniform_coordinates_reject_nondivisible_interval():
     with pytest.raises(ValueError, match="divide the interval evenly"):
         uniform_coordinates(4_770e3, 6_360e3, spacing=100e3)
