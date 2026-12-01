@@ -31,7 +31,7 @@ def load_boundary_mesh_metadata(metadata_path):
     return metadata
 
 
-def generate_visualization_script(metadata_path, output_path=None):
+def generate_visualization_script(metadata_path, output_path=None, *, overlay_directory=None):
     """Configure the ParaView template using processed mesh metadata."""
     metadata = load_boundary_mesh_metadata(metadata_path)
     boundary_directory = Path(metadata["boundary_directory"]).resolve()
@@ -46,6 +46,11 @@ def generate_visualization_script(metadata_path, output_path=None):
 
     template_path = Path(__file__).with_name(VISUALIZATION_SCRIPT_NAME)
     configured_values = {
+        "__SCRIPT_DIRECTORY__": output_path.resolve().parent,
+        "__OVERLAY_DIRECTORY__": (
+            Path(overlay_directory).expanduser().resolve()
+            if overlay_directory is not None else None
+        ),
         "__SOLUTION_PATH__": solution_path,
         "__BOUNDARY_DIRECTORY__": boundary_directory,
         "__STATE_FILE__": boundary_directory / "boundary_meshes.pvsm",
@@ -82,9 +87,12 @@ def main():
     )
     parser.add_argument("--metadata", type=Path, required=True)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--overlay-directory", type=Path)
     args = parser.parse_args()
 
-    output_path = generate_visualization_script(args.metadata, args.output)
+    output_path = generate_visualization_script(
+        args.metadata, args.output, overlay_directory=args.overlay_directory
+    )
     print(f"Created visualization script: {output_path}", flush=True)
 
 

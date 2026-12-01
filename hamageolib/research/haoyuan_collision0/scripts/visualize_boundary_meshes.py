@@ -4,7 +4,8 @@ Run this file with ``pvpython`` after creating the four structured boundary
 meshes with ``create_boundary_meshes.py``.  The configured copy embeds the
 source mesh's radii and location.  Set ``LOAD_ORIGINAL_SOLUTION`` to ``True``
 in that copy to load the original solution and create west/east slices.
-The configured script saves PNG and PDF views beside itself.
+The configured script saves PNG and PDF views beside itself. Set the optional
+overlay directory to the folder containing the continent and plate boundary tables.
 """
 
 import argparse
@@ -12,9 +13,10 @@ import json
 import math
 from pathlib import Path
 
-# These uppercase strings are replaced when ``create_boundary_meshes.py``
-# writes a configured copy beside the generated boundary meshes.
+# These placeholders are filled by generate_boundary_visualization.py.
 LOAD_ORIGINAL_SOLUTION = False
+SCRIPT_DIRECTORY = Path("__SCRIPT_DIRECTORY__")
+OVERLAY_DIRECTORY = "__OVERLAY_DIRECTORY__"
 SOLUTION_PATH = Path("__SOLUTION_PATH__")
 BOUNDARY_DIRECTORY = Path("__BOUNDARY_DIRECTORY__")
 STATE_FILE = Path("__STATE_FILE__")
@@ -101,6 +103,10 @@ def _parse_arguments():
         "--boundary-directory", type=Path, default=BOUNDARY_DIRECTORY
     )
     parser.add_argument("--state-file", type=Path, default=STATE_FILE)
+    parser.add_argument(
+        "--overlay-directory", type=Path, default=OVERLAY_DIRECTORY,
+        help="folder containing coordinates_continents.txt and plate_boundaries_bird_paraview.txt",
+    )
     parser.add_argument(
         "--validation-file",
         type=Path,
@@ -318,6 +324,43 @@ def show_pipeline(
     return render_view
 
 
+def show_geographic_overlays(simple, render_view, directory):
+    """Load headerless Cartesian XYZ tables and show them as solid-color points."""
+    directory = directory.expanduser().resolve()
+    overlays = (
+        ("Continents", directory / "coordinates_continents.txt", (0.0, 0.0, 0.0), 2),
+        ("Plate boundaries", directory / "plate_boundaries_bird_paraview.txt", SOLID_WHITE, 4),
+    )
+    for _, path, _, _ in overlays:
+        if not path.is_file():
+            raise FileNotFoundError(f"geographic overlay file does not exist: {path}")
+
+    validation = {}
+    for name, path, color, point_size in overlays:
+        reader = simple.CSVReader(registrationName=path.name, FileName=[str(path)])
+        reader.HaveHeaders = 0
+        reader.FieldDelimiterCharacters = " \t"
+        reader.MergeConsecutiveDelimiters = 1
+        reader.DetectNumericColumns = 1
+        reader.UpdatePipeline()
+        points = simple.TableToPoints(registrationName=name, Input=reader)
+        points.XColumn = "Field 0"
+        points.YColumn = "Field 1"
+        points.ZColumn = "Field 2"
+        points.UpdatePipeline()
+        point_count = points.GetDataInformation().GetNumberOfPoints()
+        if not point_count:
+            raise ValueError(f"geographic overlay contains no XYZ points: {path}")
+        display = simple.Show(points, render_view)
+        display.Representation = "Points"
+        display.ColorArrayName = [None, ""]
+        display.DiffuseColor = color
+        display.AmbientColor = color
+        display.PointSize = point_size
+        validation[name] = {"path": str(path), "point_count": point_count}
+    return validation
+
+
 def main():
     from paraview import simple
 
@@ -332,12 +375,20 @@ def main():
         longitude_bounds,
     )
     render_view = show_pipeline(simple, boundaries, spheres, glyphs, solution, slices)
+    if args.overlay_directory is not None:
+        validation["geographic_overlays"] = show_geographic_overlays(
+            simple, render_view, args.overlay_directory
+        )
 
     args.state_file.parent.mkdir(parents=True, exist_ok=True)
     simple.SaveState(str(args.state_file.resolve()))
     validation["state_file"] = str(args.state_file.resolve())
 
-    script_directory = Path(__file__).resolve().parent
+    # The ParaView GUI executes --script without defining __file__.
+    script_file = globals().get("__file__")
+    script_directory = (
+        Path(script_file).resolve().parent if script_file else SCRIPT_DIRECTORY
+    )
     png_path = script_directory / "boundary_meshes.png"
     pdf_path = script_directory / "boundary_meshes.pdf"
     simple.Render(render_view)
