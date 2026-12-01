@@ -4,6 +4,7 @@ Run this file with ``pvpython`` after creating the four structured boundary
 meshes with ``create_boundary_meshes.py``.  The configured copy embeds the
 source mesh's radii and location.  Set ``LOAD_ORIGINAL_SOLUTION`` to ``True``
 in that copy to load the original solution and create west/east slices.
+The configured script saves PNG and PDF views beside itself.
 """
 
 import argparse
@@ -330,11 +331,20 @@ def main():
         SOLUTION_PATH,
         longitude_bounds,
     )
-    show_pipeline(simple, boundaries, spheres, glyphs, solution, slices)
+    render_view = show_pipeline(simple, boundaries, spheres, glyphs, solution, slices)
 
     args.state_file.parent.mkdir(parents=True, exist_ok=True)
     simple.SaveState(str(args.state_file.resolve()))
     validation["state_file"] = str(args.state_file.resolve())
+
+    script_directory = Path(__file__).resolve().parent
+    png_path = script_directory / "boundary_meshes.png"
+    pdf_path = script_directory / "boundary_meshes.pdf"
+    simple.Render(render_view)
+    simple.SaveScreenshot(str(png_path), render_view)
+    simple.ExportView(str(pdf_path), view=render_view)
+    validation["png_file"] = str(png_path)
+    validation["pdf_file"] = str(pdf_path)
 
     if args.validation_file is not None:
         args.validation_file.parent.mkdir(parents=True, exist_ok=True)
