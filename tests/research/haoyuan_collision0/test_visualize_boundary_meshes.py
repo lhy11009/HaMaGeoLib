@@ -27,7 +27,12 @@ class FakeSimple:
         self.glyph_calls = []
         self.displays = {}
         self.color_by_calls = []
-        self.lookup_table = SimpleNamespace()
+        self.presets = []
+        self.ranges = []
+        self.lookup_table = SimpleNamespace(
+            ApplyPreset=lambda *args: self.presets.append(args),
+            RescaleTransferFunction=lambda *args: self.ranges.append(args),
+        )
 
     def Sphere(self, **kwargs):
         sphere = SimpleNamespace(**kwargs)
@@ -137,12 +142,11 @@ def test_create_velocity_glyphs_uses_velocity_for_scale_and_orientation():
         assert glyph.GlyphType == "Arrow"
         assert glyph.OrientationArray == ["POINTS", "velocity"]
         assert glyph.ScaleArray == ["POINTS", "velocity"]
+        assert glyph.ScaleFactor == 1e6
         if boundary_name in ("north", "south"):
-            assert glyph.ScaleFactor == 5e6
             assert glyph.GlyphMode == "Uniform Spatial Distribution (Surface Sampling)"
             assert glyph.MaximumNumberOfSamplePoints == 40
         else:
-            assert glyph.ScaleFactor == 1e6
             assert glyph.GlyphMode == "All Points"
 
 
@@ -153,8 +157,8 @@ def test_show_pipeline_matches_saved_velocity_coloring_and_glyph_visibility():
 
     show_pipeline(simple, boundaries, {}, glyphs)
 
-    assert simple.lookup_table.RGBPoints[0] == 0.0
-    assert simple.lookup_table.RGBPoints[-4] == 0.1
+    assert simple.presets == [("Viridis (matplotlib)", True)]
+    assert simple.ranges == [(0.0, 0.1)]
     assert simple.lookup_table.AutomaticRescaleRangeMode == "Never"
     assert [display for display, _ in simple.color_by_calls] == [
         simple.displays[id(boundaries[name])] for name in ("north", "south")

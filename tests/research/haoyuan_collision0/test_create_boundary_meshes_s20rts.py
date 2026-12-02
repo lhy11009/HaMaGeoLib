@@ -191,7 +191,7 @@ def test_create_boundary_meshes_with_s20rts_solution():
     assert visualization["RADIAL_BOUNDS"] == pytest.approx(
         (3_481_000.0, 6_371_000.0), abs=2.0
     )
-    assert visualization["VELOCITY_GLYPH_SCALE_FACTOR"] == 5e6
+    assert visualization["VELOCITY_GLYPH_SCALE_FACTOR"] == 1e6
     assert visualization["VELOCITY_COLOR_RANGE"] == (0.0, 0.1)
     assert visualization["DEPTH_MESHES"] == []
     assert visualization["SPHERE_OPACITIES"] == {

@@ -31,28 +31,8 @@ SPHERE_RESOLUTION = 128
 SPHERE_OPACITIES = {"inner": 1.0, "outer": 0.2}
 VELOCITY_BOUNDARIES = ("north", "south")
 VELOCITY_GLYPH_MODE = "Uniform Spatial Distribution (Surface Sampling)"
-VELOCITY_GLYPH_SCALE_FACTOR = 5e6
-# Control points sampled from the saved ParaView state's velocity color map.
-VELOCITY_RGB_POINTS = (
-    (0, 0.011764706, 0.074509804, 0.14901961),
-    (0.0062745, 0.035294118, 0.15686275, 0.26666667),
-    (0.012549, 0.094117647, 0.24313725, 0.38039216),
-    (0.018824, 0.21176471, 0.31764706, 0.4627451),
-    (0.025098, 0.32156863, 0.35686275, 0.47843137),
-    (0.031373, 0.39607843, 0.36862745, 0.46666667),
-    (0.037647, 0.47058824, 0.37254902, 0.44705882),
-    (0.043922, 0.55294118, 0.38039216, 0.42745098),
-    (0.050196, 0.64705882, 0.38431373, 0.40392157),
-    (0.056471, 0.74901961, 0.39607843, 0.38039216),
-    (0.062745, 0.85490196, 0.43529412, 0.36862745),
-    (0.06902, 0.91372549, 0.51764706, 0.4),
-    (0.075294, 0.91372549, 0.60784314, 0.45490196),
-    (0.081569, 0.89803922, 0.68627451, 0.51764706),
-    (0.087843, 0.90588235, 0.76862745, 0.60392157),
-    (0.094118, 0.94509804, 0.86666667, 0.7254902),
-    (0.1, 0.99215686, 0.96078431, 0.85490196),
-)
-VELOCITY_COLOR_RANGE = (VELOCITY_RGB_POINTS[0][0], VELOCITY_RGB_POINTS[-1][0])
+VELOCITY_GLYPH_SCALE_FACTOR = 1e6
+VELOCITY_COLOR_RANGE = (0.0, 0.1)
 SOLID_WHITE = (1.0, 1.0, 1.0)
 
 
@@ -156,11 +136,10 @@ def create_velocity_glyph(simple, source, name, *, sample_limit=None):
     glyph = simple.Glyph(registrationName=name, Input=source, GlyphType="Arrow")
     glyph.OrientationArray = ["POINTS", "velocity"]
     glyph.ScaleArray = ["POINTS", "velocity"]
+    glyph.ScaleFactor = VELOCITY_GLYPH_SCALE_FACTOR
     if sample_limit is None:
-        glyph.ScaleFactor = 1e6
         glyph.GlyphMode = "All Points"
     else:
-        glyph.ScaleFactor = VELOCITY_GLYPH_SCALE_FACTOR
         glyph.GlyphMode = VELOCITY_GLYPH_MODE
         glyph.MaximumNumberOfSamplePoints = sample_limit
         glyph.Seed = 10339
@@ -330,7 +309,6 @@ def show_pipeline(
     """Show the boundary and depth surfaces, velocity glyphs, and radial spheres."""
     render_view = simple.GetActiveViewOrCreate("RenderView")
     velocity_lookup_table = simple.GetColorTransferFunction("velocity")
-    velocity_lookup_table.ColorSpace = "RGB"
     velocity_lookup_table.AutomaticRescaleRangeMode = "Never"
 
     depth_surfaces = depth_surfaces or {}
@@ -346,9 +324,8 @@ def show_pipeline(
             boundary_display.DiffuseColor = SOLID_WHITE
 
     # ColorBy can initialize the range from the first visible dataset.
-    velocity_lookup_table.RGBPoints = [
-        value for point in VELOCITY_RGB_POINTS for value in point
-    ]
+    velocity_lookup_table.ApplyPreset("Viridis (matplotlib)", True)
+    velocity_lookup_table.RescaleTransferFunction(*VELOCITY_COLOR_RANGE)
 
     for sphere_name, sphere in spheres.items():
         sphere_display = simple.Show(sphere, render_view)
