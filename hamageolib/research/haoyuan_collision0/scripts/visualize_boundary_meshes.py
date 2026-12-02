@@ -6,6 +6,7 @@ source mesh's radii and location.  Set ``LOAD_ORIGINAL_SOLUTION`` to ``True``
 in that copy to load the original solution and create west/east slices.
 The configured script saves PNG and PDF views beside itself. Set the optional
 overlay directory to the folder containing the continent and plate boundary tables.
+When supplied by the metadata, depth meshes are colored and glyphs show their velocities.
 """
 
 import argparse
@@ -19,6 +20,8 @@ SCRIPT_DIRECTORY = Path("__SCRIPT_DIRECTORY__")
 OVERLAY_DIRECTORY = "__OVERLAY_DIRECTORY__"
 SOLUTION_PATH = Path("__SOLUTION_PATH__")
 BOUNDARY_DIRECTORY = Path("__BOUNDARY_DIRECTORY__")
+BOUNDARY_MESHES = "__BOUNDARY_MESHES__"
+DEPTH_MESHES = "__DEPTH_MESHES__"
 STATE_FILE = Path("__STATE_FILE__")
 VALIDATION_FILE = Path("__VALIDATION_FILE__")
 RADIAL_BOUNDS = ("__INNER_RADIUS__", "__OUTER_RADIUS__")
@@ -28,6 +31,7 @@ SPHERE_RESOLUTION = 128
 SPHERE_OPACITIES = {"inner": 1.0, "outer": 0.2}
 VELOCITY_BOUNDARIES = ("north", "south")
 VELOCITY_GLYPH_MODE = "Uniform Spatial Distribution (Surface Sampling)"
+VELOCITY_GLYPH_SCALE_FACTOR = 5e6
 # Control points sampled from the saved ParaView state's velocity color map.
 VELOCITY_RGB_POINTS = (
     (0, 0.011764706, 0.074509804, 0.14901961),
@@ -117,7 +121,8 @@ def _parse_arguments():
         )
     )
     parser.add_argument(
-        "--boundary-directory", type=Path, default=BOUNDARY_DIRECTORY
+        "--boundary-directory", type=Path,
+        help="override the metadata paths for the four boundary meshes",
     )
     parser.add_argument("--state-file", type=Path, default=STATE_FILE)
     parser.add_argument(
@@ -146,27 +151,57 @@ def create_radius_spheres(simple, radial_bounds):
     }
 
 
+def create_velocity_glyph(simple, source, name, *, sample_limit=None):
+    """Create velocity-oriented arrows, optionally sampled across the surface."""
+    glyph = simple.Glyph(registrationName=name, Input=source, GlyphType="Arrow")
+    glyph.OrientationArray = ["POINTS", "velocity"]
+    glyph.ScaleArray = ["POINTS", "velocity"]
+    if sample_limit is None:
+        glyph.ScaleFactor = 1e6
+        glyph.GlyphMode = "All Points"
+    else:
+        glyph.ScaleFactor = VELOCITY_GLYPH_SCALE_FACTOR
+        glyph.GlyphMode = VELOCITY_GLYPH_MODE
+        glyph.MaximumNumberOfSamplePoints = sample_limit
+        glyph.Seed = 10339
+    return glyph
+
+
 def create_velocity_glyphs(simple, boundaries):
     """Create arrow glyphs oriented and scaled by boundary velocity."""
-    glyphs = {}
-    for boundary_name, boundary in boundaries.items():
-        glyph = simple.Glyph(
-            registrationName=f"{boundary_name.title()}VelocityGlyphs",
-            Input=boundary,
-            GlyphType="Arrow",
+    return {
+        name: create_velocity_glyph(
+            simple, boundary, f"{name.title()}VelocityGlyphs",
+            sample_limit=40 if name in VELOCITY_BOUNDARIES else None,
         )
-        glyph.OrientationArray = ["POINTS", "velocity"]
-        glyph.ScaleArray = ["POINTS", "velocity"]
-        if boundary_name in VELOCITY_BOUNDARIES:
-            glyph.ScaleFactor = 5e6
-            glyph.GlyphMode = VELOCITY_GLYPH_MODE
-            glyph.MaximumNumberOfSamplePoints = 40
-            glyph.Seed = 10339
-        else:
-            glyph.ScaleFactor = 1e6
-            glyph.GlyphMode = "All Points"
-        glyphs[boundary_name] = glyph
-    return glyphs
+        for name, boundary in boundaries.items()
+    }
+
+
+def load_depth_surfaces(simple, depth_meshes, glyphs, validation):
+    """Load the depth mesh readers and register a velocity glyph for each."""
+    surfaces = {}
+    reports = []
+    for depth, path in depth_meshes:
+        if not Path(path).is_file():
+            raise FileNotFoundError(f"depth mesh at {depth:g} m does not exist: {path}")
+        name = f"Depth {str(depth).removesuffix('.0')} m"
+        surface = simple.OpenDataFile(path)
+        simple.RenameSource(name, surface)
+        surface.UpdatePipeline()
+        surfaces[name] = surface
+        glyphs[name] = create_velocity_glyph(
+            simple, surface, f"{name} velocity glyphs", sample_limit=100
+        )
+        reports.append({
+            "depth_m": depth, "path": path,
+            "point_count": surface.GetDataInformation().GetNumberOfPoints(),
+            "glyph_scale_factor": VELOCITY_GLYPH_SCALE_FACTOR,
+            "glyph_maximum_sample_points": 100,
+        })
+    if reports:
+        validation["depth_surfaces"] = reports
+    return surfaces
 
 
 def build_pipeline(
@@ -175,13 +210,16 @@ def build_pipeline(
     load_original_solution=False,
     solution_path=None,
     longitude_bounds=None,
+    *,
+    configured_meshes=None,
 ):
     """Create and validate boundary readers and radial sphere sources."""
     from paraview import servermanager, simple
 
     boundary_directory = Path(boundary_directory).resolve()
+    configured_meshes = configured_meshes or {}
     boundary_paths = {
-        name: boundary_directory / f"chunk_3d_{name}_mesh.vts"
+        name: Path(configured_meshes.get(name, boundary_directory / f"chunk_3d_{name}_mesh.vts"))
         for name in BOUNDARY_NAMES
     }
     missing_paths = [path for path in boundary_paths.values() if not path.is_file()]
@@ -287,18 +325,20 @@ def build_pipeline(
 
 
 def show_pipeline(
-    simple, boundaries, spheres, glyphs, solution=None, slices=None
+    simple, boundaries, spheres, glyphs, solution=None, slices=None, *, depth_surfaces=None
 ):
-    """Show velocity-colored boundaries, glyphs, and radial spheres."""
+    """Show the boundary and depth surfaces, velocity glyphs, and radial spheres."""
     render_view = simple.GetActiveViewOrCreate("RenderView")
     velocity_lookup_table = simple.GetColorTransferFunction("velocity")
     velocity_lookup_table.ColorSpace = "RGB"
     velocity_lookup_table.AutomaticRescaleRangeMode = "Never"
 
-    for name, boundary in boundaries.items():
+    depth_surfaces = depth_surfaces or {}
+    velocity_surfaces = {*VELOCITY_BOUNDARIES, *depth_surfaces}
+    for name, boundary in {**boundaries, **depth_surfaces}.items():
         boundary_display = simple.Show(boundary, render_view)
         boundary_display.Representation = "Surface"
-        if name in VELOCITY_BOUNDARIES:
+        if name in velocity_surfaces:
             simple.ColorBy(boundary_display, ("POINTS", "velocity", "Magnitude"))
             boundary_display.SetScalarBarVisibility(render_view, True)
         else:
@@ -323,7 +363,7 @@ def show_pipeline(
         glyph_display.ColorArrayName = [None, ""]
         glyph_display.Representation = "Surface"
         glyph_display.DiffuseColor = SOLID_WHITE
-        glyph_display.Visibility = int(name in VELOCITY_BOUNDARIES)
+        glyph_display.Visibility = int(name in velocity_surfaces)
 
     if solution is not None:
         solution_display = simple.Show(solution, render_view)
@@ -413,13 +453,17 @@ def main():
     radial_bounds = tuple(float(radius) for radius in RADIAL_BOUNDS)
     longitude_bounds = tuple(float(value) for value in LONGITUDE_BOUNDS)
     solution, boundaries, spheres, glyphs, slices, validation = build_pipeline(
-        args.boundary_directory,
+        args.boundary_directory or BOUNDARY_DIRECTORY,
         radial_bounds,
         LOAD_ORIGINAL_SOLUTION,
         SOLUTION_PATH,
         longitude_bounds,
+        configured_meshes=BOUNDARY_MESHES if args.boundary_directory is None else None,
     )
-    render_view = show_pipeline(simple, boundaries, spheres, glyphs, solution, slices)
+    depth_surfaces = load_depth_surfaces(simple, DEPTH_MESHES, glyphs, validation)
+    render_view = show_pipeline(
+        simple, boundaries, spheres, glyphs, solution, slices, depth_surfaces=depth_surfaces
+    )
     if args.overlay_directory is not None:
         validation["geographic_overlays"] = show_geographic_overlays(
             simple, render_view, args.overlay_directory
