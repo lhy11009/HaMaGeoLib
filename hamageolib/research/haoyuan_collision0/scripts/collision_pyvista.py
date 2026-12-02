@@ -20,7 +20,7 @@ local_dir_2d = os.path.join(local_Collision_dir,
 # Select the stage with this option alone; do not include the "output_" prefix.
 # A tag reads case_two_stage_{tag}.prm and output_{tag}, using the shared case.wb.
 # Results go to pyvista_outputs_{tag} and summary_{tag}.csv.
-# second_stage_tag = None  # Read case.prm and output for the original stage.
+second_stage_tag = None  # Read case.prm and output for the original stage.
 # second_stage_tag = "St20.0Ma_Cv5.00e-02_Sp0.00e+00"
 # second_stage_tag = "St20.0Ma_Cv5.00e-02_Sp3.00e-02"
 # second_stage_tag = "St20.0Ma_Cv5.00e-02_Sp0.00e+00_UCa1.00e-02_LCa1.00e-02"
@@ -29,7 +29,7 @@ local_dir_2d = os.path.join(local_Collision_dir,
 # second_stage_tag = "St20.0Ma_Cv5.00e-02_Sp0.00e+00_Sed1F1.00e-01_UCa1.00e-03_LCa1.00e-03"
 # second_stage_tag = "St20.0Ma_Cv5.00e-02_Sp0.00e+00_FSr1.00e-01_Sed1F1.00e-01_UCa1.00e-02_LCa1.00e-02"
 # second_stage_tag = "St20.0Ma_Cv5.00e-02_Sp0.00e+00_FSr1.00e-01_Sed1F5.00e-01_UCa1.00e-03_LCa1.00e-03"
-second_stage_tag = "23_re_v"
+# second_stage_tag = "23_re_v"
 
 # if min and max steps are given, then only perform analysis for steps in between,
 # otherwise, loop for all the visualization steps
@@ -39,7 +39,7 @@ graphical_step_max = None
 # if this is set to None, then loop all steps
 # if this is set to a number, only execute one step
 one_vtu_step = None
-time_interval = 5e5  # years; e.g. 1e6 selects approximately every 1 Myr after step bounds
+time_interval = 10e5  # years; e.g. 1e6 selects approximately every 1 Myr after step bounds
 
 include_particles = True  # include particles in post-processing
 include_fastscape = False # include fastscape files

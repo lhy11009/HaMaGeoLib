@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -51,7 +52,8 @@ def test_project_velocity_splits_normal_and_parallel_vectors():
     )
 
 
-def test_project_boundary_meshes_updates_only_metadata_meshes(tmp_path):
+@pytest.mark.parametrize("path_style", ["relative", "absolute", "relocated"])
+def test_project_boundary_meshes_updates_only_metadata_meshes(tmp_path, path_style):
     boundary_paths = {}
     for boundary_name in ("west", "east", "north", "south"):
         grid = create_boundary_grid(
@@ -71,6 +73,14 @@ def test_project_boundary_meshes_updates_only_metadata_meshes(tmp_path):
         boundary_paths[boundary_name] = str(boundary_path)
 
     metadata_path = tmp_path / "boundary_mesh_metadata.json"
+    configured_paths = {
+        name: {
+            "relative": Path(path).name,
+            "absolute": path,
+            "relocated": str(tmp_path / "stale" / Path(path).name),
+        }[path_style]
+        for name, path in boundary_paths.items()
+    }
     metadata_path.write_text(
         json.dumps(
             {
@@ -78,7 +88,7 @@ def test_project_boundary_meshes_updates_only_metadata_meshes(tmp_path):
                 "boundary_directory": str(tmp_path),
                 "longitude_bounds": [150.0, 160.0],
                 "radial_bounds": [1.0, 2.0],
-                "boundary_meshes": boundary_paths,
+                "boundary_meshes": configured_paths,
             }
         ),
         encoding="utf-8",
@@ -94,6 +104,8 @@ def test_project_boundary_meshes_updates_only_metadata_meshes(tmp_path):
     }
     metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
     assert metadata["velocity_projection"] == projection
+    for name, path in boundary_paths.items():
+        assert projection["boundaries"][name]["mesh"] == Path(path).name
     for boundary_path in boundary_paths.values():
         reader = vtk.vtkXMLStructuredGridReader()
         reader.SetFileName(boundary_path)

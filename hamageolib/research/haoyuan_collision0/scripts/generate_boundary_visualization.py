@@ -4,6 +4,10 @@ import argparse
 import json
 from pathlib import Path
 
+if __package__:
+    from .boundary_mesh_paths import resolve_mesh_path
+else:
+    from boundary_mesh_paths import resolve_mesh_path
 
 VISUALIZATION_SCRIPT_NAME = "visualize_boundary_meshes.py"
 
@@ -33,8 +37,13 @@ def load_boundary_mesh_metadata(metadata_path):
 
 def generate_visualization_script(metadata_path, output_path=None, *, overlay_directory=None):
     """Configure the ParaView template using processed mesh metadata."""
+    metadata_path = Path(metadata_path).expanduser().resolve()
     metadata = load_boundary_mesh_metadata(metadata_path)
-    boundary_directory = Path(metadata["boundary_directory"]).resolve()
+    boundary_directory = Path(metadata["boundary_directory"]).expanduser()
+    if boundary_directory.is_absolute() and not boundary_directory.is_dir():
+        boundary_directory = metadata_path.parent
+    else:
+        boundary_directory = (metadata_path.parent / boundary_directory).resolve()
     solution_path = Path(metadata["solution"]).resolve()
     longitude_bounds = metadata["longitude_bounds"]
     radial_bounds = metadata["radial_bounds"]
@@ -53,6 +62,14 @@ def generate_visualization_script(metadata_path, output_path=None, *, overlay_di
         ),
         "__SOLUTION_PATH__": solution_path,
         "__BOUNDARY_DIRECTORY__": boundary_directory,
+        "__BOUNDARY_MESHES__": {
+            name: str(resolve_mesh_path(metadata_path, mesh))
+            for name, mesh in metadata["boundary_meshes"].items()
+        },
+        "__DEPTH_MESHES__": [
+            (entry["depth_m"], str(resolve_mesh_path(metadata_path, entry["mesh"])))
+            for entry in metadata.get("depth_meshes", [])
+        ],
         "__STATE_FILE__": boundary_directory / "boundary_meshes.pvsm",
         "__VALIDATION_FILE__": boundary_directory
         / "boundary_meshes_validation.json",

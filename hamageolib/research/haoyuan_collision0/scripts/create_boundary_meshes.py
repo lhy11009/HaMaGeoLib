@@ -11,6 +11,7 @@ import argparse
 import configparser
 import csv
 import json
+import os
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -750,15 +751,19 @@ def write_boundary_mesh_metadata(
     output_directory.mkdir(parents=True, exist_ok=True)
     metadata = {
         "solution": str(solution_path),
-        "boundary_directory": str(output_directory),
+        "boundary_directory": ".",
         "longitude_bounds": [float(value) for value in longitude_bounds],
         "radial_bounds": [float(value) for value in radial_bounds],
         "boundary_meshes": {
-            name: str(Path(path).resolve()) for name, path in boundary_paths.items()
+            name: os.path.relpath(Path(path).resolve(), output_directory)
+            for name, path in boundary_paths.items()
         },
     }
     if depth_meshes:
-        metadata["depth_meshes"] = list(depth_meshes)
+        metadata["depth_meshes"] = [
+            {**entry, "mesh": os.path.relpath(Path(entry["mesh"]).resolve(), output_directory)}
+            for entry in depth_meshes
+        ]
     metadata_path = output_directory / BOUNDARY_METADATA_NAME
     metadata_path.write_text(
         json.dumps(metadata, indent=2, sort_keys=True) + "\n",

@@ -7,12 +7,18 @@ solution dataset.
 
 import argparse
 import json
+import os
 from datetime import datetime
 from pathlib import Path
 
 import numpy as np
 import vtk
 from vtk.util.numpy_support import numpy_to_vtk, vtk_to_numpy
+
+if __package__:
+    from .boundary_mesh_paths import resolve_mesh_path
+else:
+    from boundary_mesh_paths import resolve_mesh_path
 
 
 BOUNDARY_NAMES = ("west", "east", "north", "south")
@@ -118,13 +124,6 @@ def _add_array(point_data, name, values):
     point_data.AddArray(vtk_array)
 
 
-def _resolve_mesh_path(metadata_path, configured_path):
-    mesh_path = Path(configured_path).expanduser()
-    if not mesh_path.is_absolute():
-        mesh_path = metadata_path.parent / mesh_path
-    return mesh_path.resolve()
-
-
 def project_boundary_meshes(metadata_path):
     """Project velocity arrays in the four metadata-referenced meshes."""
     metadata_path = Path(metadata_path).expanduser().resolve()
@@ -151,7 +150,7 @@ def project_boundary_meshes(metadata_path):
         "boundaries": {},
     }
     for boundary_name in BOUNDARY_NAMES:
-        mesh_path = _resolve_mesh_path(
+        mesh_path = resolve_mesh_path(
             metadata_path, configured_meshes[boundary_name]
         )
         if not mesh_path.is_file():
@@ -192,7 +191,7 @@ def project_boundary_meshes(metadata_path):
         )
         normal_norm_error = np.abs(np.linalg.norm(normals, axis=1) - 1.0)
         projection["boundaries"][boundary_name] = {
-            "mesh": str(mesh_path),
+            "mesh": os.path.relpath(mesh_path, metadata_path.parent),
             "point_count": int(grid.GetNumberOfPoints()),
             "maximum_reconstruction_error": float(
                 np.max(reconstruction_error, initial=0.0)

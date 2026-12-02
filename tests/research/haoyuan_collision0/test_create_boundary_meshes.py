@@ -759,15 +759,21 @@ def test_write_boundary_mesh_metadata_records_processing_outputs(tmp_path):
         (151.0, 209.0),
         (4_760_000.0, 6_360_000.0),
         output_paths,
+        depth_meshes=[{
+            "depth_m": 100000.0,
+            "radius_m": 6260000.0,
+            "mesh": output_directory / "surfaces/depth.vts",
+        }],
     )
 
     assert metadata_path == output_directory / "boundary_mesh_metadata.json"
     metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
     assert metadata == {
-        "boundary_directory": str(output_directory.resolve()),
+        "boundary_directory": ".",
         "boundary_meshes": {
-            name: str(path.resolve()) for name, path in output_paths.items()
+            name: path.name for name, path in output_paths.items()
         },
+        "depth_meshes": [{"depth_m": 100000.0, "radius_m": 6260000.0, "mesh": "surfaces/depth.vts"}],
         "longitude_bounds": [151.0, 209.0],
         "radial_bounds": [4_760_000.0, 6_360_000.0],
         "solution": str(solution_path.resolve()),
