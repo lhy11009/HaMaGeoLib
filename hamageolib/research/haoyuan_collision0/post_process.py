@@ -2017,7 +2017,7 @@ def integrate_topography(x, topography):
 def read_topography_data(local_dir_2d, Case_Options_2d, plot_time_p, *,
                          time_interval=1e5):
     """
-    Read topography data from an ASPECT topography output file at a specified time.
+    Read an ASPECT or PyVista topography profile at a specified time.
 
     The function locates the simulation output time step closest to
     ``plot_time_p``, verifies that the match is within a tolerance of
@@ -2060,8 +2060,8 @@ def read_topography_data(local_dir_2d, Case_Options_2d, plot_time_p, *,
         If no simulation output time is found within 1e4 years of
         ``plot_time_p``.
 
-    AssertionError
-        If the corresponding topography file does not exist.
+    FileNotFoundError
+        If neither the ASPECT output nor the matching PyVista profile exists.
 
     Notes
     -----
@@ -2093,11 +2093,29 @@ def read_topography_data(local_dir_2d, Case_Options_2d, plot_time_p, *,
         output_dir = os.path.normpath(os.path.join(
             local_dir_2d, os.path.dirname(visualization_file), ".."))
     topography_file = os.path.join(output_dir, "topography", "topography.%05d" % time_step)
-
-    my_assert(os.path.isfile(topography_file), FileExistsError, "%s doesn't exist." % topography_file)
+    if not os.path.isfile(topography_file):
+        row = Case_Options_2d.summary_df.loc[idx]
+        snapshot = int(row["Vtu snapshot"] if "Vtu snapshot" in row else row["Vtu step"])
+        pyvista_dir = getattr(Case_Options_2d, "options", {}).get(
+            "PYVISTA_DIRECTORY",
+            getattr(Case_Options_2d, "pyvista_dir", os.path.join(local_dir_2d, "pyvista_outputs")),
+        )
+        filename = f"topography_{snapshot:05d}.txt"
+        for candidate in (
+            os.path.join(pyvista_dir, f"{snapshot:05d}", filename),
+            os.path.join(pyvista_dir, filename),
+        ):
+            if os.path.isfile(candidate):
+                topography_file = candidate
+                break
+        else:
+            raise FileNotFoundError(
+                f"No topography profile found. Checked {topography_file} and "
+                f"{filename} in {pyvista_dir} and its {snapshot:05d} subdirectory."
+            )
 
     # Extract data
-    data = np.loadtxt(topography_file, comments="#")
+    data = np.loadtxt(topography_file, comments="#", ndmin=2)
 
     x = data[:, 0]
     topography = data[:, 2]
@@ -2495,9 +2513,10 @@ def _average_topography_correction(summary, snapshot_idx):
 def plot_topography_full_domain_fastscape(local_dir_2d, Case_Options_2d, _time,*,
                                     time_interval=0.5e6,
                                     prep_dir=".",
-                                    correct_average_topography=False):
+                                    correct_average_topography=False,
+                                    topo_lim=(-5000, 5000)):
+    """Plot elevation using the requested (minimum, maximum) limits in meters."""
     # Plot variables
-    topo_lim = [-5000, 5000]
     topo_tick_interval = 1000.0
 
     # Type of the plot hard-coded to trench_centered 
@@ -2621,9 +2640,10 @@ def plot_topography_full_domain_fastscape(local_dir_2d, Case_Options_2d, _time,*
 def plot_topography_trench_centered(local_dir_2d, Case_Options_2d, _time,*,
                                     time_interval=0.5e6,
                                     prep_dir=".",
-                                    correct_average_topography=False):
+                                    correct_average_topography=False,
+                                    topo_lim=(-5000, 5000)):
+    """Plot elevation using the requested (minimum, maximum) limits in meters."""
     # Plot variables
-    topo_lim = [-5000, 5000]
     topo_tick_interval = 1000.0
     deformation_ratio_lim = [-0.5, 0.5]
     deformation_ratio_tick_interval = 0.1
@@ -2791,9 +2811,10 @@ def plot_topography_trench_centered(local_dir_2d, Case_Options_2d, _time,*,
 def plot_topography_orogen(local_dir_2d, Case_Options_2d, _time,*,
                                     time_interval=0.5e6,
                                     prep_dir=".",
-                                    correct_average_topography=False):
+                                    correct_average_topography=False,
+                                    topo_lim=(-5000, 5000)):
+    """Plot elevation using the requested (minimum, maximum) limits in meters."""
     # Plot variables
-    topo_lim = [-5000, 5000]
     topo_tick_interval = 1000.0
     deformation_ratio_lim = [-0.5, 0.5]
     deformation_ratio_tick_interval = 0.1

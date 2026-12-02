@@ -73,8 +73,8 @@ def test_basic_animation_window(tmp_path, monkeypatch, start, end, expected_time
         post_process, "plot_topography_full_domain_fastscape",
         lambda directory, options, time, **kw: plotted_times.append(time),
     )
-    avi_calls, overlays = [], []
-    monkeypatch.setattr(workflow_scripts, "create_avi_from_images", lambda *a: avi_calls.append(a))
+    mp4_calls, overlays = [], []
+    monkeypatch.setattr(workflow_scripts, "create_mp4_from_images", lambda *a: mp4_calls.append(a))
     namespace = dict(
         do_post_process=True, second_stage_tag=second_stage_tag, stage_paths=stage_paths, np=np,
         local_dir_2d=str(tmp_path), output_directory="output", Path=Path,
@@ -115,12 +115,12 @@ def test_basic_animation_window(tmp_path, monkeypatch, start, end, expected_time
         f"full_domain_viscosity_t{time:.4e}.png" for time in expected_times
     )
     run_cell("Start making animation", namespace)
-    assert len(avi_calls) == 1
-    frames, output, _ = avi_calls[0]
+    assert len(mp4_calls) == 1
+    frames, output, _ = mp4_calls[0]
     assert [Path(frame).name for frame in frames] == [
         f"full_domain_fastscape_t{time:.4e}.png" for time in expected_times
     ]
-    assert Path(output).name == f"full_domain_fastscape{tag}_interval{interval / 1e6:g}Myr.avi"
+    assert Path(output).name == f"full_domain_fastscape{tag}_interval{interval / 1e6:g}Myr.mp4"
     assert Path(output).parent == Path(case.img_dir) / "animation"
     assert prep.parent == Path(case.img_dir)
     script = Path(namespace["animation_script_file"])

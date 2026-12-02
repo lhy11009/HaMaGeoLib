@@ -22,25 +22,12 @@ LONGITUDE_BOUNDS = (150.0, 210.0)
 
 
 class FakeSimple:
-    def __init__(self, rejected_presets=()):
+    def __init__(self):
         self.sphere_calls = []
         self.glyph_calls = []
         self.displays = {}
         self.color_by_calls = []
-        self.lookup_table = SimpleNamespace(
-            presets=[],
-            ranges=[],
-            RescaleTransferFunction=lambda minimum, maximum: (
-                self.lookup_table.ranges.append((minimum, maximum))
-            ),
-        )
-        self.rejected_presets = set(rejected_presets)
-        self.lookup_table.ApplyPreset = self.apply_preset
-
-    def apply_preset(self, preset, rescale):
-        self.lookup_table.presets.append((preset, rescale))
-        if preset in self.rejected_presets:
-            raise RuntimeError(f"no preset named {preset}")
+        self.lookup_table = SimpleNamespace()
 
     def Sphere(self, **kwargs):
         sphere = SimpleNamespace(**kwargs)
@@ -150,49 +137,37 @@ def test_create_velocity_glyphs_uses_velocity_for_scale_and_orientation():
         assert glyph.GlyphType == "Arrow"
         assert glyph.OrientationArray == ["POINTS", "velocity"]
         assert glyph.ScaleArray == ["POINTS", "velocity"]
-        assert glyph.ScaleFactor == 1.0e6
-        assert glyph.GlyphMode == "All Points"
+        if boundary_name in ("north", "south"):
+            assert glyph.ScaleFactor == 5e6
+            assert glyph.GlyphMode == "Uniform Spatial Distribution (Surface Sampling)"
+            assert glyph.MaximumNumberOfSamplePoints == 40
+        else:
+            assert glyph.ScaleFactor == 1e6
+            assert glyph.GlyphMode == "All Points"
 
 
-def test_show_pipeline_colors_boundaries_by_velocity_and_glyphs_white():
+def test_show_pipeline_matches_saved_velocity_coloring_and_glyph_visibility():
     simple = FakeSimple()
-    boundaries = {
-        name: SimpleNamespace()
-        for name in ("west", "east", "north", "south")
-    }
+    boundaries = {name: SimpleNamespace() for name in ("west", "east", "north", "south")}
     glyphs = {name: SimpleNamespace() for name in boundaries}
 
     show_pipeline(simple, boundaries, {}, glyphs)
 
-    assert simple.lookup_table.presets == [("Blue - Green - Orange", True)]
-    assert simple.lookup_table.ranges == [(0.0, 1.0)]
-    assert [specification for _, specification in simple.color_by_calls] == [
-        ("POINTS", "velocity", "Magnitude")
-    ] * 4
-    for boundary in boundaries.values():
+    assert simple.lookup_table.RGBPoints[0] == 0.0
+    assert simple.lookup_table.RGBPoints[-4] == 0.1
+    assert simple.lookup_table.AutomaticRescaleRangeMode == "Never"
+    assert [display for display, _ in simple.color_by_calls] == [
+        simple.displays[id(boundaries[name])] for name in ("north", "south")
+    ]
+    for name, boundary in boundaries.items():
         display = simple.displays[id(boundary)]
         assert display.Representation == "Surface"
-    first_boundary = next(iter(boundaries.values()))
-    assert simple.displays[id(first_boundary)].scalar_bar_visibilities == [
-        (simple.render_view, True)
-    ]
-    for boundary in list(boundaries.values())[1:]:
-        assert simple.displays[id(boundary)].scalar_bar_visibilities == []
-    for glyph in glyphs.values():
-        display = simple.displays[id(glyph)]
-        assert display.ColorArrayName == [None, ""]
-        assert display.DiffuseColor == (1.0, 1.0, 1.0)
-
-
-def test_show_pipeline_falls_back_to_legacy_velocity_color_preset():
-    simple = FakeSimple(rejected_presets={"Blue - Green - Orange"})
-
-    show_pipeline(simple, {}, {}, {})
-
-    assert simple.lookup_table.presets == [
-        ("Blue - Green - Orange", True),
-        ("Blue Green Orange", True),
-    ]
+        if name in ("north", "south"):
+            assert display.scalar_bar_visibilities == [(simple.render_view, True)]
+        else:
+            assert display.ColorArrayName == [None, ""]
+            assert display.DiffuseColor == (1.0, 1.0, 1.0)
+        assert simple.displays[id(glyphs[name])].Visibility == (name in ("north", "south"))
 
 
 def test_show_pipeline_renders_radius_spheres_with_requested_opacity():
@@ -208,5 +183,6 @@ def test_show_pipeline_renders_radius_spheres_with_requested_opacity():
         display = simple.displays[id(sphere)]
         assert display.Representation == "Surface"
         assert display.Opacity == {"inner": 1.0, "outer": 0.2}[sphere_name]
+        assert display.Visibility == (sphere_name == "inner")
         assert display.ColorArrayName == [None, ""]
         assert display.DiffuseColor == (1.0, 1.0, 1.0)

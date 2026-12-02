@@ -26,12 +26,29 @@ LONGITUDE_BOUNDS = ("__LONGITUDE_MIN__", "__LONGITUDE_MAX__")
 BOUNDARY_NAMES = ("west", "east", "north", "south")
 SPHERE_RESOLUTION = 128
 SPHERE_OPACITIES = {"inner": 1.0, "outer": 0.2}
-VELOCITY_GLYPH_SCALE_FACTOR = 1.0e6
-VELOCITY_COLOR_RANGE = (0.0, 1.0)
-VELOCITY_COLOR_PRESETS = (
-    "Blue - Green - Orange",
-    "Blue Green Orange",
+VELOCITY_BOUNDARIES = ("north", "south")
+VELOCITY_GLYPH_MODE = "Uniform Spatial Distribution (Surface Sampling)"
+# Control points sampled from the saved ParaView state's velocity color map.
+VELOCITY_RGB_POINTS = (
+    (0, 0.011764706, 0.074509804, 0.14901961),
+    (0.0062745, 0.035294118, 0.15686275, 0.26666667),
+    (0.012549, 0.094117647, 0.24313725, 0.38039216),
+    (0.018824, 0.21176471, 0.31764706, 0.4627451),
+    (0.025098, 0.32156863, 0.35686275, 0.47843137),
+    (0.031373, 0.39607843, 0.36862745, 0.46666667),
+    (0.037647, 0.47058824, 0.37254902, 0.44705882),
+    (0.043922, 0.55294118, 0.38039216, 0.42745098),
+    (0.050196, 0.64705882, 0.38431373, 0.40392157),
+    (0.056471, 0.74901961, 0.39607843, 0.38039216),
+    (0.062745, 0.85490196, 0.43529412, 0.36862745),
+    (0.06902, 0.91372549, 0.51764706, 0.4),
+    (0.075294, 0.91372549, 0.60784314, 0.45490196),
+    (0.081569, 0.89803922, 0.68627451, 0.51764706),
+    (0.087843, 0.90588235, 0.76862745, 0.60392157),
+    (0.094118, 0.94509804, 0.86666667, 0.7254902),
+    (0.1, 0.99215686, 0.96078431, 0.85490196),
 )
+VELOCITY_COLOR_RANGE = (VELOCITY_RGB_POINTS[0][0], VELOCITY_RGB_POINTS[-1][0])
 SOLID_WHITE = (1.0, 1.0, 1.0)
 
 
@@ -140,22 +157,16 @@ def create_velocity_glyphs(simple, boundaries):
         )
         glyph.OrientationArray = ["POINTS", "velocity"]
         glyph.ScaleArray = ["POINTS", "velocity"]
-        glyph.ScaleFactor = VELOCITY_GLYPH_SCALE_FACTOR
-        glyph.GlyphMode = "All Points"
+        if boundary_name in VELOCITY_BOUNDARIES:
+            glyph.ScaleFactor = 5e6
+            glyph.GlyphMode = VELOCITY_GLYPH_MODE
+            glyph.MaximumNumberOfSamplePoints = 40
+            glyph.Seed = 10339
+        else:
+            glyph.ScaleFactor = 1e6
+            glyph.GlyphMode = "All Points"
         glyphs[boundary_name] = glyph
     return glyphs
-
-
-def apply_velocity_color_preset(lookup_table):
-    """Apply the first Blue-Green-Orange preset supported by ParaView."""
-    last_error = None
-    for preset_name in VELOCITY_COLOR_PRESETS:
-        try:
-            lookup_table.ApplyPreset(preset_name, True)
-            return preset_name
-        except RuntimeError as error:
-            last_error = error
-    raise last_error
 
 
 def build_pipeline(
@@ -189,7 +200,6 @@ def build_pipeline(
         "velocity_coloring": {
             "array": "velocity",
             "component": "Magnitude",
-            "preset_candidates": list(VELOCITY_COLOR_PRESETS),
             "range": list(VELOCITY_COLOR_RANGE),
         },
     }
@@ -211,15 +221,17 @@ def build_pipeline(
             "theta_resolution": sphere.ThetaResolution,
             "phi_resolution": sphere.PhiResolution,
             "opacity": SPHERE_OPACITIES[sphere_name],
+            "visible": sphere_name == "inner",
         }
 
     glyphs = create_velocity_glyphs(simple, boundaries)
-    for boundary_name in glyphs:
+    for boundary_name, glyph in glyphs.items():
         validation["glyphs"][boundary_name] = {
             "orientation_array": "velocity",
             "scale_array": "velocity",
-            "scale_factor": VELOCITY_GLYPH_SCALE_FACTOR,
-            "glyph_mode": "All Points",
+            "scale_factor": float(glyph.ScaleFactor),
+            "glyph_mode": str(glyph.GlyphMode),
+            "visible": boundary_name in VELOCITY_BOUNDARIES,
         }
 
     solution = None
@@ -280,19 +292,23 @@ def show_pipeline(
     """Show velocity-colored boundaries, glyphs, and radial spheres."""
     render_view = simple.GetActiveViewOrCreate("RenderView")
     velocity_lookup_table = simple.GetColorTransferFunction("velocity")
-    apply_velocity_color_preset(velocity_lookup_table)
-    velocity_lookup_table.RescaleTransferFunction(*VELOCITY_COLOR_RANGE)
-    first_boundary_display = None
-    for boundary in boundaries.values():
+    velocity_lookup_table.ColorSpace = "RGB"
+    velocity_lookup_table.AutomaticRescaleRangeMode = "Never"
+
+    for name, boundary in boundaries.items():
         boundary_display = simple.Show(boundary, render_view)
         boundary_display.Representation = "Surface"
-        simple.ColorBy(
-            boundary_display, ("POINTS", "velocity", "Magnitude")
-        )
-        if first_boundary_display is None:
-            first_boundary_display = boundary_display
-    if first_boundary_display is not None:
-        first_boundary_display.SetScalarBarVisibility(render_view, True)
+        if name in VELOCITY_BOUNDARIES:
+            simple.ColorBy(boundary_display, ("POINTS", "velocity", "Magnitude"))
+            boundary_display.SetScalarBarVisibility(render_view, True)
+        else:
+            boundary_display.ColorArrayName = [None, ""]
+            boundary_display.DiffuseColor = SOLID_WHITE
+
+    # ColorBy can initialize the range from the first visible dataset.
+    velocity_lookup_table.RGBPoints = [
+        value for point in VELOCITY_RGB_POINTS for value in point
+    ]
 
     for sphere_name, sphere in spheres.items():
         sphere_display = simple.Show(sphere, render_view)
@@ -300,12 +316,14 @@ def show_pipeline(
         sphere_display.Representation = "Surface"
         sphere_display.DiffuseColor = SOLID_WHITE
         sphere_display.Opacity = SPHERE_OPACITIES[sphere_name]
+        sphere_display.Visibility = int(sphere_name == "inner")
 
-    for glyph in glyphs.values():
+    for name, glyph in glyphs.items():
         glyph_display = simple.Show(glyph, render_view)
         glyph_display.ColorArrayName = [None, ""]
         glyph_display.Representation = "Surface"
         glyph_display.DiffuseColor = SOLID_WHITE
+        glyph_display.Visibility = int(name in VELOCITY_BOUNDARIES)
 
     if solution is not None:
         solution_display = simple.Show(solution, render_view)
@@ -329,7 +347,7 @@ def show_geographic_overlays(simple, render_view, directory):
     directory = directory.expanduser().resolve()
     overlays = (
         ("Continents", directory / "coordinates_continents.txt", (0.0, 0.0, 0.0), 2),
-        ("Plate boundaries", directory / "plate_boundaries_bird_paraview.txt", SOLID_WHITE, 4),
+        ("Plate boundaries", directory / "plate_boundaries_bird_paraview.txt", (0.0, 1.0, 1.0), 4),
     )
     for _, path, _, _ in overlays:
         if not path.is_file():
@@ -357,8 +375,35 @@ def show_geographic_overlays(simple, render_view, directory):
         display.DiffuseColor = color
         display.AmbientColor = color
         display.PointSize = point_size
+        display.Opacity = 0.3
         validation[name] = {"path": str(path), "point_count": point_count}
     return validation
+
+
+def configure_saved_view(simple, render_view, outer_radius):
+    """Match the reference state, scaling the camera distance to the mesh."""
+    radius_scale = outer_radius / 6_374_982.485117048
+    simple.GetLayout(render_view).SetSize(738, 782)
+    render_view.CameraParallelProjection = 0
+    render_view.CameraFocalPoint = [0, 0, 0]
+    render_view.CameraPosition = [
+        radius_scale * value for value in (2423598.25, 16004103.52, 6284981.22)
+    ]
+    render_view.CameraViewUp = [-0.02449427, -0.36220867, 0.93177514]
+    render_view.CameraViewAngle = 30
+    render_view.UseColorPaletteForBackground = 0
+    render_view.Background = [0.384313725, 0.364705882, 0.352941176]
+
+    lookup_table = simple.GetColorTransferFunction("velocity")
+    color_bar = simple.GetScalarBar(lookup_table, render_view)
+    color_bar.Orientation = "Vertical"
+    color_bar.WindowLocation = "Lower Right Corner"
+    color_bar.ScalarBarLength = 0.33
+    color_bar.ScalarBarThickness = 16
+    color_bar.TitleFontSize = 16
+    color_bar.LabelFontSize = 16
+    color_bar.TitleColor = SOLID_WHITE
+    color_bar.LabelColor = SOLID_WHITE
 
 
 def main():
@@ -379,6 +424,8 @@ def main():
         validation["geographic_overlays"] = show_geographic_overlays(
             simple, render_view, args.overlay_directory
         )
+
+    configure_saved_view(simple, render_view, max(radial_bounds))
 
     args.state_file.parent.mkdir(parents=True, exist_ok=True)
     simple.SaveState(str(args.state_file.resolve()))

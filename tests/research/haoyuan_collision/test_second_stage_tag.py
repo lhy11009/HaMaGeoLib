@@ -48,11 +48,14 @@ def test_tagged_script_sources_follow_snapshot_stage(tmp_path):
 
 
 @pytest.mark.parametrize("tag", [None, TAG])
+@pytest.mark.parametrize("profile_format", ["aspect", "pyvista_nested", "pyvista_flat"])
 @pytest.mark.parametrize("plot_time, matched_time, inherited", [
     (1.995e6, 1.99e6, True), (1.995e6, 2e6, False),
     (2.001e6, 2.001e6, True), (3e6, 3e6, False),
 ])
-def test_topography_routes_by_matched_stage(tmp_path, tag, plot_time, matched_time, inherited):
+def test_topography_routes_by_matched_stage(
+    tmp_path, tag, plot_time, matched_time, inherited, profile_format
+):
     from hamageolib.research.haoyuan_collision0.case_options import CASE_OPTIONS_TWOD
 
     summary = pd.DataFrame({"Vtu step": [0], "Vtu snapshot": [7], "Time": [matched_time], "Time step number": [42]})
@@ -62,7 +65,7 @@ def test_topography_routes_by_matched_stage(tmp_path, tag, plot_time, matched_ti
     options.second_stage_tag = tag
     options.case_dir = str(tmp_path)
     options.pp_dir = str(tmp_path)
-    options.pyvista_dir = str(tmp_path / f"pyvista_outputs_{tag}")
+    options.pyvista_dir = str(tmp_path / ("pyvista_outputs" if tag is None else f"pyvista_outputs_{tag}"))
     options.output_dir = str(selected_output)
     options.idict = {"Checkpointing": {"Resume time": "2e6"}}
     options.summary_df = summary
@@ -73,9 +76,16 @@ def test_topography_routes_by_matched_stage(tmp_path, tag, plot_time, matched_ti
     })
     options.resample_visualization_df = lambda interval: summary
     # Distinct data in both locations detects accidental reads from either stage.
-    for output, elevation in [(tmp_path / "output", 10.), (tmp_path / f"output_{TAG}", 20.)]:
-        (output / "topography").mkdir(parents=True)
-        np.savetxt(output / "topography/topography.00042", [[0, 0, elevation], [1, 0, elevation]])
+    for suffix, elevation in [("", 10.), (f"_{TAG}", 20.)]:
+        if profile_format == "aspect":
+            profile = tmp_path / f"output{suffix}" / "topography/topography.00042"
+        else:
+            directory = tmp_path / f"pyvista_outputs{suffix}"
+            if profile_format == "pyvista_nested":
+                directory /= "00007"
+            profile = directory / "topography_00007.txt"
+        profile.parent.mkdir(parents=True)
+        np.savetxt(profile, [[0, 0, elevation], [1, 0, elevation]])
     x, topo = post_process.read_topography_data(str(tmp_path), options, plot_time)
     expected = 10. if tag is None or inherited else 20.
     np.testing.assert_array_equal(x, [0, 1])

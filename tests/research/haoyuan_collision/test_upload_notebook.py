@@ -38,7 +38,8 @@ def test_upload_cell(tmp_path, tag):
         "doc/doc.md": "documentation",
     }
     for animation in ANIMATIONS:
-        files[f'{paths["image_directory"]}/animation/{animation}.avi'] = animation
+        for extension in ("avi", "mp4"):
+            files[f'{paths["image_directory"]}/animation/{animation}.{extension}'] = animation
     for name in ["log.txt", "statistics", "original.prm"]:
         files[f'{paths["output_directory"]}/{name}'] = f"selected {name}"
     for name, contents in files.items():
@@ -62,7 +63,8 @@ def test_upload_cell(tmp_path, tag):
         f"slab_morphology{suffix}.png": "slab", f"doc{suffix}.md": "documentation",
     }
     for animation in ANIMATIONS:
-        expected[f"{animation}{suffix}.avi"] = animation
+        for extension in ("avi", "mp4"):
+            expected[f"{animation}{suffix}.{extension}"] = animation
     if tag:
         for name in ["log.txt", "statistics", "original.prm"]:
             path = Path(name)

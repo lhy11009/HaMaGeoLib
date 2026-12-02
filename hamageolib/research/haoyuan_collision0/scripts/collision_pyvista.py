@@ -15,13 +15,12 @@ assert(os.path.isdir(local_Collision_dir))
 # Options
 # one_vtu_step - if this option is not None, only execute one step
 local_dir_2d = os.path.join(local_Collision_dir,
-                            # "collision_setup40/C_SedUCPT_SeaL1.50e+03"
-                            "collision_setup41/C_SA100.0"
+                            "collision_setup11/D2000_minV2.5e+19_Coh1.0e+02_WLS_WLF2.0e-02_WLM2.5e+19_CTboth_SL2.00e+06_Cn_PTr"
                             )
 # Select the stage with this option alone; do not include the "output_" prefix.
 # A tag reads case_two_stage_{tag}.prm and output_{tag}, using the shared case.wb.
 # Results go to pyvista_outputs_{tag} and summary_{tag}.csv.
-second_stage_tag = None  # Read case.prm and output for the original stage.
+# second_stage_tag = None  # Read case.prm and output for the original stage.
 # second_stage_tag = "St20.0Ma_Cv5.00e-02_Sp0.00e+00"
 # second_stage_tag = "St20.0Ma_Cv5.00e-02_Sp3.00e-02"
 # second_stage_tag = "St20.0Ma_Cv5.00e-02_Sp0.00e+00_UCa1.00e-02_LCa1.00e-02"
@@ -30,6 +29,7 @@ second_stage_tag = None  # Read case.prm and output for the original stage.
 # second_stage_tag = "St20.0Ma_Cv5.00e-02_Sp0.00e+00_Sed1F1.00e-01_UCa1.00e-03_LCa1.00e-03"
 # second_stage_tag = "St20.0Ma_Cv5.00e-02_Sp0.00e+00_FSr1.00e-01_Sed1F1.00e-01_UCa1.00e-02_LCa1.00e-02"
 # second_stage_tag = "St20.0Ma_Cv5.00e-02_Sp0.00e+00_FSr1.00e-01_Sed1F5.00e-01_UCa1.00e-03_LCa1.00e-03"
+second_stage_tag = "23_re_v"
 
 # if min and max steps are given, then only perform analysis for steps in between,
 # otherwise, loop for all the visualization steps
@@ -42,7 +42,7 @@ one_vtu_step = None
 time_interval = 5e5  # years; e.g. 1e6 selects approximately every 1 Myr after step bounds
 
 include_particles = True  # include particles in post-processing
-include_fastscape = True # include fastscape files
+include_fastscape = False # include fastscape files
 include_topography = True # include topography in post-processing
 analyze_shortening = False # include shortening in post-processing
 Case_Options_2d = prepare_case_option_2d(

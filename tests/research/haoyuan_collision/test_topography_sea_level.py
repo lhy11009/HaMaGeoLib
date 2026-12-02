@@ -21,8 +21,9 @@ from hamageolib.research.haoyuan_collision0 import post_process
 @pytest.mark.parametrize("sea_level", [None, "0.0", "1000.0", "-500.0"])
 @pytest.mark.parametrize("corrected_time", [None, 0.0, 1e5])
 @pytest.mark.parametrize("second_stage_tag", [None, "St2.0Ma_Cv4.00e-02_Sp2.00e-02"])
+@pytest.mark.parametrize("topo_lim", [None, (-3000, 4500)])
 def test_topography_plots_relative_to_sea_level(
-    tmp_path, monkeypatch, plot_name, sea_level, corrected_time, second_stage_tag,
+    tmp_path, monkeypatch, plot_name, sea_level, corrected_time, second_stage_tag, topo_lim,
 ):
     summary = pd.DataFrame({
         "Time": [0.0, 1e5], "Vtu step": [0, 1], "trench_center_50": [1000.0, 1000.0],
@@ -52,10 +53,13 @@ def test_topography_plots_relative_to_sea_level(
     monkeypatch.setattr(Figure, "savefig", lambda fig, *a, **kw: figures.append(fig))
     try:
         kwargs = {"correct_average_topography": True} if corrected_time is not None else {}
+        if topo_lim is not None:
+            kwargs["topo_lim"] = topo_lim
         getattr(post_process, plot_name)(
             str(tmp_path), options, corrected_time or 0.0, prep_dir=str(tmp_path), **kwargs,
         )
         ax = figures[0].axes[0]
+        assert ax.get_ylim() == (topo_lim or (-5000, 5000))
         offset = float(sea_level or 0.0) + (250.0 if corrected_time == 1e5 else 0.0)
         np.testing.assert_allclose(ax.lines[0].get_ydata(), original - offset)
         if plot_name == "plot_topography_orogen":
