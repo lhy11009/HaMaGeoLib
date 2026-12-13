@@ -27,12 +27,7 @@ class FakeSimple:
         self.glyph_calls = []
         self.displays = {}
         self.color_by_calls = []
-        self.presets = []
-        self.ranges = []
-        self.lookup_table = SimpleNamespace(
-            ApplyPreset=lambda *args: self.presets.append(args),
-            RescaleTransferFunction=lambda *args: self.ranges.append(args),
-        )
+        self.lookup_table = SimpleNamespace()
 
     def Sphere(self, **kwargs):
         sphere = SimpleNamespace(**kwargs)
@@ -153,16 +148,24 @@ def test_create_velocity_glyphs_uses_velocity_for_scale_and_orientation():
 def test_show_pipeline_matches_saved_velocity_coloring_and_glyph_visibility():
     simple = FakeSimple()
     boundaries = {name: SimpleNamespace() for name in ("west", "east", "north", "south")}
-    glyphs = {name: SimpleNamespace() for name in boundaries}
+    depth_surfaces = {"Depth 100000 m": SimpleNamespace(), "Depth 200000 m": SimpleNamespace()}
+    glyphs = {name: SimpleNamespace() for name in (*boundaries, *depth_surfaces)}
 
-    show_pipeline(simple, boundaries, {}, glyphs)
+    show_pipeline(simple, boundaries, {}, glyphs, depth_surfaces=depth_surfaces)
 
-    assert simple.presets == [("Viridis (matplotlib)", True)]
-    assert simple.ranges == [(0.0, 0.1)]
+    assert simple.lookup_table.RGBPoints[:4] == [0.0, 0.267004, 0.004874, 0.329415]
+    assert simple.lookup_table.RGBPoints[-4:] == [0.2, 0.993248, 0.906157, 0.143936]
     assert simple.lookup_table.AutomaticRescaleRangeMode == "Never"
     assert [display for display, _ in simple.color_by_calls] == [
-        simple.displays[id(boundaries[name])] for name in ("north", "south")
+        simple.displays[id(surface)]
+        for surface in (boundaries["north"], boundaries["south"], *depth_surfaces.values())
     ]
+    for name, surface in depth_surfaces.items():
+        display = simple.displays[id(surface)]
+        assert display.Visibility == 0
+        assert display.scalar_bar_visibilities == []
+        assert simple.displays[id(glyphs[name])].Visibility == 0
+
     for name, boundary in boundaries.items():
         display = simple.displays[id(boundary)]
         assert display.Representation == "Surface"

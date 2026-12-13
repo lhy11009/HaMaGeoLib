@@ -32,7 +32,43 @@ SPHERE_OPACITIES = {"inner": 1.0, "outer": 0.2}
 VELOCITY_BOUNDARIES = ("north", "south")
 VELOCITY_GLYPH_MODE = "Uniform Spatial Distribution (Surface Sampling)"
 VELOCITY_GLYPH_SCALE_FACTOR = 1e6
-VELOCITY_COLOR_RANGE = (0.0, 0.1)
+VELOCITY_COLOR_RANGE = (0.0, 0.2)
+# Samples from Matplotlib Viridis, independent of ParaView's preset library.
+VIRIDIS_POINTS = (
+    (0.000000000, 0.267004, 0.004874, 0.329415),
+    (0.031372549, 0.277018, 0.050344, 0.375715),
+    (0.062745098, 0.282327, 0.094955, 0.417331),
+    (0.094117647, 0.282884, 0.135920, 0.453427),
+    (0.125490196, 0.278826, 0.175490, 0.483397),
+    (0.156862745, 0.270595, 0.214069, 0.507052),
+    (0.188235294, 0.258965, 0.251537, 0.524736),
+    (0.219607843, 0.244972, 0.287675, 0.537260),
+    (0.250980392, 0.229739, 0.322361, 0.545706),
+    (0.282352941, 0.214298, 0.355619, 0.551184),
+    (0.313725490, 0.199430, 0.387607, 0.554642),
+    (0.345098039, 0.185556, 0.418570, 0.556753),
+    (0.376470588, 0.172719, 0.448791, 0.557885),
+    (0.407843137, 0.160665, 0.478540, 0.558115),
+    (0.439215686, 0.149039, 0.508051, 0.557250),
+    (0.470588235, 0.137770, 0.537492, 0.554906),
+    (0.501960784, 0.127568, 0.566949, 0.550556),
+    (0.533333333, 0.120565, 0.596422, 0.543611),
+    (0.564705882, 0.120638, 0.625828, 0.533488),
+    (0.596078431, 0.132268, 0.655014, 0.519661),
+    (0.627450980, 0.157851, 0.683765, 0.501686),
+    (0.658823529, 0.196571, 0.711827, 0.479221),
+    (0.690196078, 0.246070, 0.738910, 0.452024),
+    (0.721568627, 0.304148, 0.764704, 0.419943),
+    (0.752941176, 0.369214, 0.788888, 0.382914),
+    (0.784313725, 0.440137, 0.811138, 0.340967),
+    (0.815686275, 0.515992, 0.831158, 0.294279),
+    (0.847058824, 0.595839, 0.848717, 0.243329),
+    (0.878431373, 0.678489, 0.863742, 0.189503),
+    (0.909803922, 0.762373, 0.876424, 0.137064),
+    (0.941176471, 0.845561, 0.887322, 0.099702),
+    (0.972549020, 0.926106, 0.897330, 0.104071),
+    (1.000000000, 0.993248, 0.906157, 0.143936),
+)
 SOLID_WHITE = (1.0, 1.0, 1.0)
 
 
@@ -318,14 +354,22 @@ def show_pipeline(
         boundary_display.Representation = "Surface"
         if name in velocity_surfaces:
             simple.ColorBy(boundary_display, ("POINTS", "velocity", "Magnitude"))
-            boundary_display.SetScalarBarVisibility(render_view, True)
+            if name in depth_surfaces:
+                boundary_display.Visibility = 0
+            else:
+                boundary_display.SetScalarBarVisibility(render_view, True)
         else:
             boundary_display.ColorArrayName = [None, ""]
             boundary_display.DiffuseColor = SOLID_WHITE
 
     # ColorBy can initialize the range from the first visible dataset.
-    velocity_lookup_table.ApplyPreset("Viridis (matplotlib)", True)
-    velocity_lookup_table.RescaleTransferFunction(*VELOCITY_COLOR_RANGE)
+    minimum, maximum = VELOCITY_COLOR_RANGE
+    velocity_lookup_table.ColorSpace = "RGB"
+    velocity_lookup_table.RGBPoints = [
+        value
+        for position, red, green, blue in VIRIDIS_POINTS
+        for value in (minimum + position * (maximum - minimum), red, green, blue)
+    ]
 
     for sphere_name, sphere in spheres.items():
         sphere_display = simple.Show(sphere, render_view)
@@ -340,7 +384,7 @@ def show_pipeline(
         glyph_display.ColorArrayName = [None, ""]
         glyph_display.Representation = "Surface"
         glyph_display.DiffuseColor = SOLID_WHITE
-        glyph_display.Visibility = int(name in velocity_surfaces)
+        glyph_display.Visibility = int(name in VELOCITY_BOUNDARIES and name not in depth_surfaces)
 
     if solution is not None:
         solution_display = simple.Show(solution, render_view)

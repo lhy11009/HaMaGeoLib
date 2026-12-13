@@ -15,7 +15,7 @@ assert(os.path.isdir(local_Collision_dir))
 # Options
 # one_vtu_step - if this option is not None, only execute one step
 local_dir_2d = os.path.join(local_Collision_dir,
-                            "collision_setup11/D2000_minV2.5e+19_Coh1.0e+02_WLS_WLF2.0e-02_WLM2.5e+19_CTboth_SL2.00e+06_Cn_PTr"
+                            "collision_setup42/C_ar4_SA100.0_Kf3.00e-07_TC"
                             )
 # Select the stage with this option alone; do not include the "output_" prefix.
 # A tag reads case_two_stage_{tag}.prm and output_{tag}, using the shared case.wb.
@@ -39,10 +39,10 @@ graphical_step_max = None
 # if this is set to None, then loop all steps
 # if this is set to a number, only execute one step
 one_vtu_step = None
-time_interval = 10e5  # years; e.g. 1e6 selects approximately every 1 Myr after step bounds
+time_interval = 5e5  # years; e.g. 1e6 selects approximately every 1 Myr after step bounds
 
 include_particles = True  # include particles in post-processing
-include_fastscape = False # include fastscape files
+include_fastscape = True # include fastscape files
 include_topography = True # include topography in post-processing
 analyze_shortening = False # include shortening in post-processing
 Case_Options_2d = prepare_case_option_2d(
