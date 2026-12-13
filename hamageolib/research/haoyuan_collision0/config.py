@@ -233,6 +233,10 @@ def CaseNameFromVariables(variables:dict, *, prefix="", use_all=True, use_keys=[
         if use_all or "sea_level" in use_keys:
             if variables["sea_level"] != 0.0:
                 case_name += "_SeaL%.2e" % variables["sea_level"]
+        if (use_all or "marine_transport_coefficient" in use_keys) and \
+                variables.get("include_marine_component", False) and \
+                variables.get("marine_transport_coefficient") is not None:
+            case_name += "_MTC%.2e" % variables["marine_transport_coefficient"]
         if use_all or "silt_fraction" in use_keys:
             if variables["include_marine_component"]:
                 case_name += "_SF%.2e" % variables["silt_fraction"]
@@ -3817,7 +3821,7 @@ class FastScapeRule(Rule):
                 "fastscape_timesteps", "erosional_base_level", "customize_ridge",
                 "kf_start_time", "include_initial_isostacy", "include_initial_topograph_filepath", "initial_topograph_fileout_x_interval",
                 "initial_topograph_fileout_migration", "include_initial_topography_mesh_deformation",
-                "include_marine_component", "sand_transport_coefficient", "silt_transport_coefficient",
+                "include_marine_component", "sand_transport_coefficient", "silt_transport_coefficient", "marine_transport_coefficient",
                 "silt_fraction", "sea_level", "erosion_sediment_reference_density",
                 "erosion_sediment_use_upper_crust_plasticity",
                 "use_reflective_left_right", "use_ghost_nodes"]
@@ -3849,6 +3853,7 @@ class FastScapeRule(Rule):
         "initial_topograph_fileout_migration": 0.0,
         "include_initial_topography_mesh_deformation": False,
         "include_marine_component": False,
+        "marine_transport_coefficient": None,
         "sand_transport_coefficient": 100.0,
         "silt_transport_coefficient": 500.0,
         "silt_fraction": 0.5,
@@ -3875,6 +3880,7 @@ class FastScapeRule(Rule):
                          "initial_topograph_fileout_x_interval": "Output interval along x, if include_initial_topograph_filepath is set to a valid path",
                          "initial_topograph_fileout_migration": "Migration of the topography before file outputs.",
                          "include_marine_component": "Enable the FastScape marine component.",
+                         "marine_transport_coefficient": "Override both marine sand and silt transport coefficients in m^2/yr; None preserves their separate values.",
                          "sand_transport_coefficient": "FastScape marine transport coefficient for sand in m^2/yr.",
                          "silt_transport_coefficient": "FastScape marine transport coefficient for silt in m^2/yr.",
                          "silt_fraction": "Fraction of sediment leaving the continent that is silt.",
@@ -3885,6 +3891,13 @@ class FastScapeRule(Rule):
                          "use_ghost_nodes": "Use ghost nodes at the FastScape boundaries."
                          }
     
+    def add_default(self, config):
+        """Preserve the nullable shared coefficient alongside required defaults."""
+        for name in self.requires:
+            if config.get(name) is None:
+                config[name] = self.defaults[name]
+        return config
+
     def apply(self, config, prm_dict, wb_dict, context):
 
         include_fastscape = config["include_fastscape"]
@@ -3921,6 +3934,12 @@ class FastScapeRule(Rule):
         include_marine_component = config["include_marine_component"]
         sand_transport_coefficient = config["sand_transport_coefficient"]
         silt_transport_coefficient = config["silt_transport_coefficient"]
+        marine_transport_coefficient = config["marine_transport_coefficient"]
+        if marine_transport_coefficient is not None:
+            my_assert(np.isfinite(marine_transport_coefficient) and marine_transport_coefficient >= 0.0,
+                      ValueError, "marine_transport_coefficient must be finite and nonnegative")
+            sand_transport_coefficient = marine_transport_coefficient
+            silt_transport_coefficient = marine_transport_coefficient
         silt_fraction = config["silt_fraction"]
         sea_level = config["sea_level"]
         erosion_sediment_reference_density = config["erosion_sediment_reference_density"]
