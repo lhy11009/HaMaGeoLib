@@ -1903,9 +1903,9 @@ class SLURM_OPERATOR():
         '''
         assert('-N' in self.i_dict['config'])
         assert('-n' in self.i_dict['config'])
-        assert('--threads-per-core' in self.i_dict['config'])
-        assert('--tasks-per-node' in self.i_dict['config'])
-        assert('--partition' in self.i_dict['config'])
+        # assert('--threads-per-core' in self.i_dict['config'])
+        # assert('--tasks-per-node' in self.i_dict['config'])
+        # assert('--partition' in self.i_dict['config'])
 
     def SetAffinity(self, nnode, nthread, nthreads_per_cpu, **kwargs):
         '''
