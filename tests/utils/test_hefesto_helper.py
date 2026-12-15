@@ -282,3 +282,41 @@ def test_ExchangeDimensions():
     output_std_file = os.path.join(source_dir, "exchange_dimensions_output_std.txt")
     assert(os.path.isfile(output_std_file))
     assert(filecmp.cmp(output_file, output_std_file))
+
+
+def test_assemble_parallel_files(tmp_path):
+    """Remove per-file headers and only the shared P-T columns at each join."""
+    case = {"nproc": 3, "P": {"nP": 1}, "split by": "T"}
+    (tmp_path / "case.json").write_text(json.dumps(case))
+    header = "Parameter set: test\nP(GPa) depth_PREM(km) T(K) rho\n"
+
+    def column(t, density=3):
+        return f"0 0 {t} {density}\n1 30 {t} {density}\n"
+
+    expected = "".join(column(t) for t in range(250, 750, 50))
+    for counts in ([0, 0, 0], [2, 2, 2], [0, 2, 0]):
+        for i, temperatures in enumerate(([250, 300, 350, 400], [400, 450, 500, 550],
+                                          [600, 650, 700])):
+            folder = tmp_path / f"sub_{i:04d}"
+            folder.mkdir(exist_ok=True)
+            rows = "".join(column(t, 4 if i == 1 and t == 400 else 3) for t in temperatures)
+            (folder / "fort.56").write_text((header if counts[i] else "") + rows)
+
+        headers = CountFort56Headers(tmp_path)
+        assert headers == counts
+        overlaps = DiagnoseFort56Overlaps(tmp_path, headers)
+        assert overlaps == [0, 1, 0]
+        AssembleParallelFiles(tmp_path, header_counts=headers, overlap_columns=overlaps)
+        output = tmp_path / "output" / "fort.56"
+        assert output.read_text() == expected
+        AssembleParallelFiles(tmp_path)
+        assert output.read_text() == expected
+
+    # Two shared columns, then a partial column that must not be silently dropped.
+    path = tmp_path / "sub_0002" / "fort.56"
+    path.write_text(column(500) + column(550) + column(600))
+    assert DiagnoseFort56Overlaps(tmp_path, headers) == [0, 1, 2]
+    path.write_text(column(550) + "0 0 600 3\n")
+    with np.testing.assert_raises_regex(ValueError, "incomplete"):
+        AssembleParallelFiles(tmp_path)
+    assert output.read_text() == expected

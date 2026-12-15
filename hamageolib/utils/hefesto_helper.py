@@ -118,7 +118,7 @@ class LOOKUP_TABLE():
             self.header[header_to]['unit'] = unit[i]
         self.data = np.loadtxt(path, skiprows=header_rows)
 
-    def ReadRawFort56(self, _path):
+    def ReadRawFort56(self, _path, *, skip_header=0):
         '''
         Read raw fort.56 file into internal structure.
         Parameters:
@@ -127,9 +127,9 @@ class LOOKUP_TABLE():
         print("%s: reading file" % func_name())
         assert(os.path.isfile(_path))
         self.header = self.fort_56_header
-        self.data = np.genfromtxt(_path)
+        self.data = np.genfromtxt(_path, skip_header=skip_header)
         # todo_maph
-        self.maph_data = np.genfromtxt(_path, dtype="U50", encoding=None, usecols=[17])
+        self.maph_data = np.genfromtxt(_path, dtype="U50", encoding=None, usecols=[17], skip_header=skip_header)
         print("%s: data dimension: " % func_name(), self.data.shape)
 
     def AllFields(self):
@@ -1461,51 +1461,96 @@ wait
     print("%s: make new case %s" % (func_name(), case_dir))
 
 
-def AssembleParallelFiles(case_dir):
-    '''
-    Inputs:
-        case_dir: path to the case directory
-    '''
-    # screen outputs
-    print("start AssembleParallelFiles")
+def CountFort56Headers(case_dir):
+    """Count leading header lines in each subdomain's fort.56, in processor order."""
+    with open(os.path.join(case_dir, "case.json")) as fin:
+        nproc = json.load(fin)["nproc"]
+    counts = []
+    for i in range(nproc):
+        path = os.path.join(case_dir, f"sub_{i:04d}", "fort.56")
+        with open(path) as fin:
+            for count, line in enumerate(fin):
+                fields = line.split()
+                try:
+                    float(fields[0])
+                except (IndexError, ValueError):
+                    continue
+                counts.append(count)
+                break
+            else:
+                raise ValueError(f"No data rows in {path}")
+    return counts
 
-    # load options
-    json_file = os.path.join(case_dir, "case.json")
-    assert(os.path.isfile(json_file))
-    with open(json_file, 'r') as fin:
+
+def DiagnoseFort56Overlaps(case_dir, header_counts):
+    """Count shared temperature columns at each join of temperature-split runs.
+
+    Each column contains nP + 1 rows. Compare pressure and temperature only,
+    since calculated properties can differ between runs at the same grid point.
+    """
+    with open(os.path.join(case_dir, "case.json")) as fin:
+        case = json.load(fin)
+    width = case["P"]["nP"] + 1
+    if len(header_counts) != case["nproc"]:
+        raise ValueError("Expected one header count per subdomain")
+
+    overlaps = []
+    previous = None
+    for i, count in enumerate(header_counts):
+        path = os.path.join(case_dir, f"sub_{i:04d}", "fort.56")
+        coords = np.loadtxt(path, skiprows=count, usecols=(0, 2), ndmin=2)
+        if not len(coords) or len(coords) % width:
+            raise ValueError(f"Empty or incomplete pressure column in {path}")
+        columns = coords.reshape(-1, width, 2)
+        shared = 0
+        if previous is not None:
+            for n in range(min(len(previous), len(columns)), 0, -1):
+                if np.allclose(previous[-n:], columns[:n], rtol=1e-10, atol=1e-10):
+                    shared = n
+                    break
+        overlaps.append(shared)
+        previous = columns
+    return overlaps
+
+
+def AssembleParallelFiles(case_dir, *, header_counts=None, overlap_columns=None):
+    """Combine fort.56 files, keeping the first copy of each shared column.
+
+    Optional counts are per subdomain, including zero overlap for sub_0000.
+    Omitted counts are diagnosed from the raw files.
+    """
+    print("start AssembleParallelFiles")
+    with open(os.path.join(case_dir, "case.json")) as fin:
         case_opt = json.load(fin)
     nproc = case_opt['nproc']
     nP = case_opt['P']['nP']
-    # screen outputs
     print("nproc: ", nproc)
 
-    # read file contents 
-    # read first file
-    sub_dir_name = "sub_0000"
-    sub_dir = os.path.join(case_dir, sub_dir_name)
-    output_dir = os.path.join(case_dir, "output")
-    if not os.path.isdir(output_dir):
-        os.mkdir(output_dir)
-    fort_56_o_path = os.path.join(output_dir, "fort.56")
-    # read subsequent files
-    fort_56_path = os.path.join(sub_dir, "fort.56")
-    with open(fort_56_path, 'r') as fin:
-        lines = fin.readlines()
-    for i in range(1, nproc):
-        sub_dir_name = "sub_%04d" % i
-        sub_dir = os.path.join(case_dir, sub_dir_name)
-        fort_56_path = os.path.join(sub_dir, "fort.56")
-        with open(fort_56_path, 'r') as fin:
-            temp = fin.readlines()
-        for i in range(nP+1,len(temp)):
-            lines.append(temp[i])
+    if header_counts is None:
+        header_counts = CountFort56Headers(case_dir)
+    if overlap_columns is None:
+        overlap_columns = DiagnoseFort56Overlaps(case_dir, header_counts)
+    if len(header_counts) != nproc or len(overlap_columns) != nproc:
+        raise ValueError("Expected one header and overlap count per subdomain")
+    if overlap_columns[0] or min(header_counts) < 0 or min(overlap_columns) < 0:
+        raise ValueError("Counts must be nonnegative with zero overlap for sub_0000")
 
-    # write file 
+    lines = []
+    for i in range(nproc):
+        fort_56_path = os.path.join(case_dir, f"sub_{i:04d}", "fort.56")
+        with open(fort_56_path) as fin:
+            temp = fin.readlines()
+        start = header_counts[i] + overlap_columns[i] * (nP + 1)
+        if start > len(temp):
+            raise ValueError(f"Too few rows in {fort_56_path} for the supplied counts")
+        lines.extend(temp[start:])
+
+    output_dir = os.path.join(case_dir, "output")
+    os.makedirs(output_dir, exist_ok=True)
+    fort_56_o_path = os.path.join(output_dir, "fort.56")
     with open(fort_56_o_path, 'w') as fout:
-        for _line in lines:
-            fout.write(_line)
-    
-    print("File generated:", fort_56_o_path) # debug
+        fout.writelines(lines)
+    print("File generated:", fort_56_o_path)
 
 
 def ExchangeDimensions(indexes, number_out1, number_out2):
