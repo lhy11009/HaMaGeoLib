@@ -263,7 +263,11 @@ def test_two_stage_direct_time(two_stage_case, tmp_path, requested, sp_velocity)
     assert assigned["vx_ov"] == pytest.approx(sp_velocity - 0.0478912)
     assert assigned["vx"] - assigned["vx_ov"] == pytest.approx(0.0478912)
     nearest = summary.iloc[(summary["Time"] - requested).abs().argmin()]
-    assert indicator["x2"] == pytest.approx(nearest["trench_center_50"] - 500e3, rel=0.005)
+    assert indicator["x2"] == pytest.approx(
+        nearest["trench_center_50"] - config["second_stage_far_field_distance"], rel=0.005)
+    assert assigned["x2"] == indicator["x2"]
+    assert indicator["x2"] - indicator["x1"] == pytest.approx(
+        config["second_stage_far_field_range"], rel=0.05)
     output = tmp_path / "direct.prm"
     with output.open("w") as stream:
         save_parameters_from_dict(stream, prm)

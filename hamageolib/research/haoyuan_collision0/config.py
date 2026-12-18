@@ -3775,7 +3775,7 @@ class TwoStageRule(Rule):
                 "Indicator function": {
                     "Variable names": "x, y, t",
                     "Function constants": "x1=%.2e, x2=%.2e, x3=%.2e, x4=%.2e, y1=%.4e, y2=%.4e, t0=%s" %\
-                        (trench_x-second_stage_far_field_range-second_stage_far_field_distance, trench_x-second_stage_far_field_range,\
+                        (trench_x-second_stage_far_field_range-second_stage_far_field_distance, trench_x-second_stage_far_field_distance,\
                         trench_x+second_stage_far_field_distance, trench_x+second_stage_far_field_distance+second_stage_far_field_range,\
                         context["domain_depth"]-60e3, context["domain_depth"]-45e3,\
                           time_constant),
@@ -3784,7 +3784,7 @@ class TwoStageRule(Rule):
                 "Function":{
                     "Variable names": "x, y",
                     "Function constants": "x1=%.2e, x2=%.2e, x3=%.2e, x4=%.2e, y1=%.4e, y2=%.4e, vx=%s, vy=0.0, vx_ov=%s, vy_ov=0.0" %\
-                        (trench_x-second_stage_far_field_range-second_stage_far_field_distance, trench_x-second_stage_far_field_range,\
+                        (trench_x-second_stage_far_field_range-second_stage_far_field_distance, trench_x-second_stage_far_field_distance,\
                         trench_x+second_stage_far_field_distance, trench_x+second_stage_far_field_distance+second_stage_far_field_range,\
                         context["domain_depth"]-60e3, context["domain_depth"]-45e3,\
                         sp_constant, ov_constant),
