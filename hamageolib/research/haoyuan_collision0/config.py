@@ -3826,7 +3826,7 @@ class FastScapeRule(Rule):
                 "include_marine_component", "sand_transport_coefficient", "silt_transport_coefficient", "marine_transport_coefficient",
                 "silt_fraction", "sea_level", "erosion_sediment_reference_density",
                 "erosion_sediment_use_upper_crust_plasticity",
-                "use_reflective_left_right", "use_ghost_nodes"]
+                "use_reflective_left_right", "use_ghost_nodes", "uplift_and_advect_with_fastscape"]
 
     defaults = {
         "include_fastscape": False, 
@@ -3863,7 +3863,8 @@ class FastScapeRule(Rule):
         "erosion_sediment_reference_density": -1.0,
         "erosion_sediment_use_upper_crust_plasticity": False,
         "use_reflective_left_right": False,
-        "use_ghost_nodes": False
+        "use_ghost_nodes": False,
+        "uplift_and_advect_with_fastscape": True
     }
 
     requires_comments = {"customize_no_incision_width": "This set a region at both left and right of the model domain with 0.0 incision rate",
@@ -3890,6 +3891,7 @@ class FastScapeRule(Rule):
                          "erosion_sediment_reference_density": "Reference density of the first phase of erosion sediment. A negative value retains the sediment density.",
                          "erosion_sediment_use_upper_crust_plasticity": "Copy first-phase friction angle and cohesion from crust_upper to sediment1; retain sediment creep and deeper phases.",
                          "use_reflective_left_right": "Use reflective rather than fixed FastScape left and right boundaries.",
+                         "uplift_and_advect_with_fastscape": "Use FastScape for uplift and horizontal advection; false refreshes topography from ASPECT instead.",
                          "use_ghost_nodes": "Use ghost nodes at the FastScape boundaries."
                          }
     
@@ -3948,6 +3950,7 @@ class FastScapeRule(Rule):
         use_upper_crust_plasticity = config["erosion_sediment_use_upper_crust_plasticity"]
         use_reflective_left_right = config["use_reflective_left_right"]
         use_ghost_nodes = config["use_ghost_nodes"]
+        uplift_and_advect_with_fastscape = config["uplift_and_advect_with_fastscape"]
 
         my_assert(
             not include_fastscape or erosional_base_level <= 0.0 or use_ghost_nodes,
@@ -3989,6 +3992,9 @@ class FastScapeRule(Rule):
             fastscape_dict["Y extent in 2d"] = "%de3" % (fastscape_2d_extent/1e3)
 
             fastscape_dict["Use ghost nodes"] = str(use_ghost_nodes).lower()
+            # True is ASPECT's default; emit the override only when disabled.
+            if not uplift_and_advect_with_fastscape:
+                fastscape_dict["Uplift and advect with fastscape"] = "false"
 
             fastscape_dict["Boundary conditions"] = {
                 "Front": "0",
