@@ -290,12 +290,14 @@ def TwoStageNameFromVariables(variables: dict, *, prefix="", use_all=True, use_k
     """Name a second-stage configuration using selected, non-None inputs.
 
     Start time is expressed in Ma with one decimal place; velocities retain
-    their m/year values in scientific notation. Tags have a fixed order.
+    their m/year values in scientific notation. Far-field range is in metres.
+    Tags have a fixed order.
     """
     patterns = (
         ("second_stage_start_time", "St", lambda value: f"{value / 1e6:.1f}Ma"),
         ("second_stage_convergence", "Cv", lambda value: f"{value:.2e}"),
         ("second_stage_sp_velocity", "Sp", lambda value: f"{value:.2e}"),
+        ("second_stage_far_field_range", "FFR", lambda value: f"{value:.2e}"),
         ("second_stage_fastscape_rate_factor", "FSr", lambda value: f"{value:.2e}"),
         ("second_stage_sediment1_friction_factor", "Sed1F", lambda value: f"{value:.2e}"),
         ("second_stage_additional_upper_crust_scaling_factor", "UCa", lambda value: f"{value:.2e}"),

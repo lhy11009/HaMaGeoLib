@@ -383,8 +383,11 @@ def test_two_stage_notebook_named_outputs(tmp_path):
                     "second_stage_cheap_stokes_steps": notebook_cheap_steps,
                 }), mode="eval").body
     ast.fix_missing_locations(tree)
-    exec(compile(tree, str(notebook), "exec"), {})
+    namespace = {}
+    exec(compile(tree, str(notebook), "exec"), namespace)
     name = "St2.0Ma_Cv4.00e-02_Sp2.00e-02"
+    if "second_stage_far_field_range" in namespace["two_stage_use_keys_for_name"]:
+        name += "_FFR5.00e+05"  # default range in the test's replacement config
     with (base / f"case_two_stage_{name}.prm").open() as stream:
         prm = parse_parameters_to_dict(stream, format_entry=True)
     assert prm["Output directory"] == f"output_{name}"
@@ -636,3 +639,17 @@ def test_second_stage_updates_inherited_initial_model_selectors(two_stage_case):
     for name in ['Initial temperature model', 'Initial composition model']:
         assert 'Model name' not in prm[name]
         assert prm[name]['List of model names'] == 'world builder'
+
+
+@pytest.mark.parametrize("value,keys,expected", [
+    (100e3, ["second_stage_far_field_range"], "FFR1.00e+05"),
+    (500e3, ["second_stage_far_field_range"], "FFR5.00e+05"),
+    (None, ["second_stage_far_field_range"], ""),
+    (100e3, [], ""),
+])
+def test_two_stage_far_field_range_name(value, keys, expected):
+    from hamageolib.research.haoyuan_collision0.config import TwoStageNameFromVariables
+    variables = {"second_stage_far_field_range": value}
+    assert TwoStageNameFromVariables(variables, use_all=False, use_keys=keys) == expected
+    if value is not None:
+        assert TwoStageNameFromVariables(variables) == f"FFR{value:.2e}"
