@@ -249,6 +249,9 @@ def CaseNameFromVariables(variables:dict, *, prefix="", use_all=True, use_keys=[
         if use_all or "use_reflective_left_right" in use_keys:
             if variables["use_reflective_left_right"]:
                 case_name += "_RLR"
+        if (use_all or "uplift_and_advect_with_fastscape" in use_keys) and \
+                not variables.get("uplift_and_advect_with_fastscape", True):
+            case_name += "_NoFSAdv"
         if use_all or "use_ghost_nodes" in use_keys:
             if variables["use_ghost_nodes"]:
                 case_name += "_GN"

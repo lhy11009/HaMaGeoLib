@@ -27,3 +27,22 @@ def test_advection_option_does_not_enable_fastscape():
     prm = {"Mesh deformation": {"Diffusion": {}}}
     rule.apply(config, prm, {}, {})
     assert "Fastscape" not in prm.get("Mesh deformation", {})
+
+
+@pytest.mark.parametrize("value,fastscape,selected,expected", [
+    (False, True, True, "C_NoFSAdv"),
+    (True, True, True, "C"),
+    (None, True, True, "C"),
+    (False, False, True, "C"),
+    (False, True, False, "C"),
+])
+def test_fastscape_advection_case_name(value, fastscape, selected, expected):
+    from hamageolib.research.haoyuan_collision0.config import CaseNameFromVariables
+    variables = {"weak_layer_rheology_scheme": "low friction", "customize_corner": False,
+                 "customize_corner_viscosity": 0., "include_fastscape": fastscape,
+                 "include_initial_topography": False, "include_initial_topograph_filepath": "",
+                 "include_initial_isostacy": False}
+    if value is not None:
+        variables["uplift_and_advect_with_fastscape"] = value
+    keys = ["uplift_and_advect_with_fastscape"] if selected else []
+    assert CaseNameFromVariables(variables, prefix="C", use_all=False, use_keys=keys) == expected
