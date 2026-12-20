@@ -19,6 +19,7 @@ from hamageolib.utils.handy_shortcuts_haoyuan import func_name
 from hamageolib.utils.plot_helper import scale_matplotlib_params
 from hamageolib.research.haoyuan_collision0.case_options import CASE_OPTIONS_TWOD, shallowest_suture_x
 from hamageolib.utils.pyvista_utilities import get_corner_point_ids
+from hamageolib.utils.fastscape import FastscapePostprocessor
 
 
 SCRIPT_DIR = os.path.join(os.path.abspath(os.path.dirname(__file__)), "../../..", "scripts")
@@ -302,124 +303,43 @@ class PYVISTA_PROCESS_COLLISION(PYVISTA_PROCESS):
         
         return outputs
 
-    def average_fastscape_horizontally(self,
-        x_tolerance: float = 1e3,
-        dx_export: float = 1e3
-    ):
-        '''
-        Compute x-dependent interpolation functions by averaging all point-data
-        fields along the y direction. Points whose x coordinates differ by less
-        than the specified tolerance are treated as belonging to the same x
-        location.
+    def average_fastscape_horizontally(self, x_tolerance: float = 1e3,
+                                      dx_export: float = 1e3):
+        """Keep legacy point means, interpolators and exported column layout.
 
-        Parameters
-        ----------
-        x_tolerance : float, optional
-            Spacing used to group x coordinates. Coordinates are rounded to the
-            nearest multiple of this value before averaging.
-
-        Returns
-        -------
-        dict[str, interp1d]
-            Dictionary mapping each scalar point-data field name to a 1-D
-            interpolation function of x.
-        '''
+        The reusable FastscapePostprocessor also supports ghost removal and
+        width-weighted averaging. This wrapper retains all raw points and
+        arithmetic means for compatibility with existing collision outputs.
+        """
         start = time.time()
         print("PYVISTA_PROCESS:\n\t%s" % func_name())
-
-        points = self.fs_grid.points
-        x = points[:, 0]
-
-        # Decide unique x values by a given tolerance
-        # inverse is a grid data [inverse == i] gives the points
-        # that is mapped to the ith group
-        x_group = np.round(x / x_tolerance) * x_tolerance
-        unique_x, inverse = np.unique(x_group, return_inverse=True)
-
-        # Horizontal each fields based on the values and counts of 
-        # number of points that has the same x unique value.
-        self.fs_hz_interp = {}
-        self.fs_hz_interp_min = {}
-        self.fs_hz_interp_max = {}
-
-        for field_name, values in self.fs_grid.point_data.items():
-            if values.ndim != 1:
-                continue
-
-            sums = np.bincount(inverse, weights=values)
-            counts = np.bincount(inverse)
-
-            averages = sums / counts
-
-            # Horizontal minimum and maximum
-            minima = np.empty_like(unique_x, dtype=float)
-            maxima = np.empty_like(unique_x, dtype=float)
-
-            for i in range(len(unique_x)):
-                group_values = values[inverse == i]
-                minima[i] = group_values.min()
-                maxima[i] = group_values.max()
-
-
-            self.fs_hz_interp[field_name] = interp1d(
-                unique_x,
-                averages,
-                kind="linear",
-                bounds_error=False,
-                fill_value="extrapolate",
-            )
-
-            self.fs_hz_interp_min[field_name] = interp1d(
-                unique_x,
-                minima,
-                kind="linear",
-                bounds_error=False,
-                fill_value="extrapolate",
-            )
-
-            self.fs_hz_interp_max[field_name] = interp1d(
-                unique_x,
-                maxima,
-                kind="linear",
-                bounds_error=False,
-                fill_value="extrapolate",
-            )
-
-        # export to file
-        x_min = 0.0
-        x_max = x.max()
-
-        x_uniform = np.arange(x_min, x_max + 0.5 * dx_export, dx_export)
-
-        field_names = sorted(self.fs_hz_interp.keys())
-
-        output = np.empty((x_uniform.size, 3*len(field_names) + 1))
-        output[:, 0] = x_uniform
-
-        for i, field_name in enumerate(field_names):
-            output[:, 3*i + 1] = self.fs_hz_interp[field_name](x_uniform)
-            output[:, 3*i + 2] = self.fs_hz_interp_min[field_name](x_uniform)
-            output[:, 3*i + 3] = self.fs_hz_interp_max[field_name](x_uniform)
-
-        header = "# x " 
-        for i, field_name in enumerate(field_names):
-            header += " " + field_name + " " + field_name + "_min" + " " + field_name + "_max"
-
+        if not np.isfinite(dx_export) or dx_export <= 0:
+            raise ValueError("dx_export must be finite and positive")
+        processor = FastscapePostprocessor(self.fs_grid, remove_ghost_nodes=False,
+                                          shift_origin=False)
+        fields = sorted(name for name, values in self.fs_grid.point_data.items()
+                        if values.ndim == 1)
+        profile = processor.average_profile(method='arithmetic', fields=fields,
+                                            include_extrema=True, x_tolerance=x_tolerance)
+        self.fastscape_processor = processor
+        self.fs_hz_interp, self.fs_hz_interp_min, self.fs_hz_interp_max = {}, {}, {}
+        for field in fields:
+            for suffix, destination in (('', self.fs_hz_interp),
+                                         ('_min', self.fs_hz_interp_min),
+                                         ('_max', self.fs_hz_interp_max)):
+                destination[field] = interp1d(profile['x'], profile[field + suffix],
+                                               kind='linear', bounds_error=False,
+                                               fill_value='extrapolate')
+        x_uniform = np.arange(0., self.fs_grid.points[:, 0].max() + .5 * dx_export,
+                              dx_export)
         output_file = os.path.join(self.pyvista_outdir, "fastscape_%05d.txt" % self.pvtu_step)
-
-        np.savetxt(
-            output_file,
-            output,
-            header=header,
-            comments="",
-            fmt="%.8e",
-        )
+        header = "# x " + "".join(f" {field} {field}_min {field}_max" for field in fields)
+        processor.export_profile(profile, output_file, fields=fields,
+                                 x_export=x_uniform, header=header)
         print("\twrite file %s" % output_file)
+        print("\ttakes %.1f s" % (time.time() - start))
 
-        end = time.time()
-        print("\ttakes %.1f s" % (end - start))
 
-    
     def extract_topography(self, *, 
                            dx=5e3, dr=0.001,
                            interp_dx=None, output_surface=False):

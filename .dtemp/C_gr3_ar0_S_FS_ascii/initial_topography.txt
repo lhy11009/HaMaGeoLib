@@ -1,0 +1,13 @@
+# Initial topography equivalent to the piecewise-linear function in case.prm.
+# POINTS: 10
+# Columns: x Topography[m]
+0       -3500
+500000  -3500
+700000    500
+1700000   500
+2000000 -3500
+3000000 -3500
+3300000   500
+4800000   500
+5000000 -3500
+5500000 -3500

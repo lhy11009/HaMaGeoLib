@@ -143,7 +143,7 @@ class CASE_OPTIONS(CODESUB):
                 #   'BASH_OPTIONS.__init__: log file - %s cannot be read' % log_file_path)
         if os.access(log_file_path, os.R_OK):
             # header infomation: versions
-            self.time_df = parse_log_file_for_time_info_to_pd(log_file_path)
+            self.time_df = parse_log_file_for_time_info_to_pd(log_file_path, output_directory=pp_directory)
             results = parse_log_file_for_header_info(log_file_path)
             if len(results) > 0:
                 self.aspect_version = results[0]
@@ -860,7 +860,9 @@ def parse_log_file_for_time_info_to_pd(log_file_path, **kwargs):
 
     Parameters:
         log_file_path (str): Path to the ASPECT log file.
-        **kwargs: Additional arguments passed to `parse_log_file_for_time_info`.
+        **kwargs: ``output_directory`` selects an existing writable folder for
+            the intermediate file. By default, use the log file directory.
+            Other arguments are passed to `parse_log_file_for_time_info`.
 
     Returns:
         pandas.DataFrame: A DataFrame containing:
@@ -879,7 +881,10 @@ def parse_log_file_for_time_info_to_pd(log_file_path, **kwargs):
           and accumulates previous wall clock times to maintain a continuous time record.
     """
 
-    awk_output_path = os.path.join(os.path.dirname(log_file_path), "parse_time_info_results")
+    output_directory = kwargs.pop("output_directory", None)
+    if output_directory is None:
+        output_directory = os.path.dirname(log_file_path)
+    awk_output_path = os.path.join(output_directory, "parse_time_info_results")
 
     parse_log_file_for_time_info(log_file_path, awk_output_path, **kwargs)
 

@@ -9,6 +9,7 @@ from vtk import VTK_QUAD
 from hamageolib.utils.handy_shortcuts_haoyuan import func_name
 from hamageolib.utils.exception_handler import my_assert
 from hamageolib.utils.vtk_utilities import get_pyvista_extension
+from hamageolib.utils.fastscape import FastscapePostprocessor
 from hamageolib.research.haoyuan_2d_subduction.legacy_tools import DEPTH_AVERAGE_PLOT
 
 
@@ -131,7 +132,9 @@ class PYVISTA_PROCESS():
         start = time.time()
         filepath = os.path.join(self.data_dir, "..", "fastscape", "Topography%07d.vtk" % (time_step))
 
-        self.fs_grid = pv.read(filepath)
+        self.fastscape_processor = FastscapePostprocessor(
+            filepath, remove_ghost_nodes=False, shift_origin=False)
+        self.fs_grid = self.fastscape_processor.grid
         end = time.time()
 
         print("PYVISTA_PROCESS:\n\tRead fastscape file %s" % (filepath))
