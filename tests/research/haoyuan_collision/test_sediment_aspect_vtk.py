@@ -131,3 +131,47 @@ def test_thickness_sampling_is_optional_and_uses_matched_snapshots(enabled):
         assert profiles[20].attrs['actual_Ma']==1.1
         assert profiles[20].attrs['timestep']==20
         assert profiles[20].attrs['source_path']=='solution-00002.pvtu'
+
+
+def test_aspect_profile_plot_is_skipped_when_disabled():
+    notebook=nbformat.read(NOTEBOOK,4)
+    cell=next(c for c in notebook.cells if c.id=='aspect-thickness-plots')
+    # No plotting or data objects are needed when the option is off.
+    exec(compile(cell.source,str(NOTEBOOK),'exec'),{'check_aspect_vtk':False})
+
+
+def test_aspect_profiles_use_time_colors_and_save(tmp_path,monkeypatch,capsys):
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import to_rgba
+    monkeypatch.setattr(plt,'show',lambda:None)
+    notebook=nbformat.read(NOTEBOOK,4)
+    namespace={'Path':Path,'np':np,'pd':pd,'case_directory':tmp_path,'stage_tag':None,
+               'sediment_field':'sediment1','aspect_composition_threshold':.5,
+               'aspect_y_limits_m':None,'check_aspect_vtk':True,
+               'target_times_years':np.array([0.,1.,2.])*1e6,
+               'budget_records':pd.DataFrame({'target_Ma':[0.,1.,2.],
+                                             'actual_Ma':[0.,1.1,2.3],'timestep':[0,10,20]})}
+    namespace['aspect_thickness_profiles']={}
+    for step,time in zip([0,10,20],[0.,1.1,2.3]):
+        profile=pd.DataFrame({'x_m':[0.,1000.],'thickness_m':[time*1000,time*2000],
+                              'max_contiguous_m':[0.,0.]})
+        profile.attrs.update(actual_Ma=time,field='sediment1',threshold=.5)
+        namespace['aspect_thickness_profiles'][step]=profile
+    before=plt.rcParams.copy()
+    for name in ['budget-diagnostics-settings','aspect-thickness-plots']:
+        cell=next(c for c in notebook.cells if c.id==name)
+        exec(compile(cell.source,str(NOTEBOOK),'exec'),namespace)
+    ax=namespace['aspect_thickness_ax']
+    assert len(ax.lines)==3
+    for line,time in zip(ax.lines,[0.,1.1,2.3]):
+        np.testing.assert_allclose(to_rgba(line.get_color()),plt.get_cmap('rainbow')(time/2.3))
+        np.testing.assert_allclose(line.get_xdata(),[0.,1.])
+        np.testing.assert_allclose(line.get_ydata(),[time,time*2])
+    output=capsys.readouterr().out
+    for extension in ['png','pdf']:
+        path=tmp_path/'img'/f'sediment1_aspect_thickness_profiles.{extension}'
+        assert path.is_file() and path.stat().st_size>0
+        assert str(path.resolve()) in output
+    for key in ['font.family','font.size','lines.linewidth']:
+        assert plt.rcParams[key]==before[key]
+    plt.close(namespace['aspect_thickness_figure'])
