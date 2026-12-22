@@ -38,3 +38,20 @@ def test_corner_uses_current_prescribed_temperature_without_branch_flag():
     assert prm['Prescribed solution']['List of model names'] == 'initial temperature'
     assert 'Initial temperature' in prm['Prescribed solution']
     assert 'Temperature from initial' not in prm['Prescribed solution']
+
+
+def test_creation_notebook_runs_independently_with_actions_disabled(monkeypatch):
+    import json
+
+    repository = Path(__file__).parents[3]
+    directory = repository / 'notebooks/research/haoyuan_collision'
+    notebook = json.loads((directory / 'Collision_case_creation.ipynb').read_text())
+    monkeypatch.chdir(directory)
+    namespace = {}
+    for cell in notebook['cells']:
+        if cell['cell_type'] == 'code':
+            exec(compile(''.join(cell['source']), 'Collision_case_creation.ipynb', 'exec'), namespace)
+    assert namespace['package_root'] == repository
+    for switch in ('create_plate_test_case', 'is_create_new_case',
+                   'is_create_two_stage_case', 'fix_all_case_tests'):
+        assert namespace[switch] is False

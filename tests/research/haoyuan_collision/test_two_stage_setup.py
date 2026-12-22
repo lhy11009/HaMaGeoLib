@@ -346,7 +346,7 @@ def test_two_stage_name_selected_keys():
 def test_two_stage_notebook_named_outputs(tmp_path):
     import ast
 
-    notebook = Path(__file__).resolve().parents[3] / "notebooks/research/haoyuan_collision/Collision.ipynb"
+    notebook = Path(__file__).resolve().parents[3] / "notebooks/research/haoyuan_collision/Collision_case_creation.ipynb"
     cells = json.loads(notebook.read_text(encoding="utf-8"))["cells"]
     source = "".join(next(c for c in cells if c.get("id") == "two-stage-creation")["source"])
     base = tmp_path / "base_case"
