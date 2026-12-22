@@ -105,3 +105,29 @@ def test_optional_loading_records_provenance(tmp_path,enabled):
         assert snapshots[2]['visualization_snapshot']==5
         assert snapshots[2]['sediment_field']=='sediment1'
         assert snapshots[2]['path']==tmp_path/'solution-00005.pvtu'
+
+
+@pytest.mark.parametrize('enabled',[False,True])
+def test_thickness_sampling_is_optional_and_uses_matched_snapshots(enabled):
+    notebook=nbformat.read(NOTEBOOK,4)
+    cell=next(c for c in notebook.cells if c.id=='aspect-thickness-sampling')
+    calls=[]
+    def load(snapshot,field):
+        calls.append((snapshot,field))
+        return object(),Path('solution-00002.pvtu')
+    def sample(grid,field,**kwargs):
+        assert kwargs=={'threshold':.6,'horizontal_spacing':2000.,'vertical_spacing':50.,'y_limits':None}
+        return pd.DataFrame({'x_m':[0.],'thickness_m':[10.],'max_contiguous_m':[10.]})
+    namespace={'check_aspect_vtk':enabled,'aspect_vtk_snapshots':{20:{'sediment_field':'sediment1',
+               'visualization_snapshot':2,'actual_Ma':1.1}},'sediment_field':'sediment1',
+               'load_aspect_snapshot':load,'sample_vertical_thickness':sample,
+               'aspect_composition_threshold':.6,'aspect_horizontal_spacing_m':2000.,
+               'aspect_vertical_spacing_m':50.,'aspect_y_limits_m':None}
+    exec(compile(cell.source,str(NOTEBOOK),'exec'),namespace)
+    assert len(calls)==(1 if enabled else 0)
+    profiles=namespace['aspect_thickness_profiles']
+    assert len(profiles)==(1 if enabled else 0)
+    if enabled:
+        assert profiles[20].attrs['actual_Ma']==1.1
+        assert profiles[20].attrs['timestep']==20
+        assert profiles[20].attrs['source_path']=='solution-00002.pvtu'
