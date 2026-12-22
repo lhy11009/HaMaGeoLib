@@ -76,7 +76,7 @@ def test_nonfinite_field_error(tmp_path):
 @pytest.mark.parametrize('enabled',[False,True])
 def test_optional_loading_records_provenance(tmp_path,enabled):
     notebook=nbformat.read(NOTEBOOK,4)
-    cell=next(c for c in notebook.cells if c.source.startswith('records, fastscape_profiles'))
+    cell=next(c for c in notebook.cells if c.id=='b6ed9d8b')
     summary=pd.DataFrame({'Time':[0.,1e6], 'Time step number':[1,2], 'Vtu step':[0,1]})
     statistics=summary.rename(columns={'Vtu step':'unused'}).copy()
     statistics['Global mass for composition sediment1']=[1e6,2e6]
@@ -98,6 +98,14 @@ def test_optional_loading_records_provenance(tmp_path,enabled):
                'statistics_path':tmp_path/'statistics','aspect_exported_budget':budget}
     exec(compile(cell.source,str(NOTEBOOK),'exec'),namespace)
     assert len(calls)==(2 if enabled else 0)
+    assert 'budget_records' not in namespace
+    np.testing.assert_allclose(namespace['actual_times_years'],[0.,1e6])
+    np.testing.assert_allclose(namespace['aspect_budgets_km2'],[1.,2.])
+    np.testing.assert_allclose(namespace['fastscape_budgets_km2'],[.001,.001])
+    assert len(namespace['fastscape_files'])==len(namespace['aspect_vtk_files'])==2
+    if not enabled:
+        assert namespace['aspect_vtk_files']==[None,None]
+        assert np.isnan(namespace['aspect_vtk_budgets_km2']).all()
     snapshots=namespace['aspect_vtk_snapshots']
     assert len(snapshots)==(2 if enabled else 0)
     if enabled:
@@ -122,7 +130,7 @@ def test_thickness_sampling_is_optional_and_uses_matched_snapshots(enabled):
                'visualization_snapshot':2,'actual_Ma':1.1}},'sediment_field':'sediment1',
                'load_aspect_snapshot':load,'sample_vertical_thickness':sample,
                'aspect_composition_threshold':.6,'aspect_horizontal_spacing_m':2000.,
-               'aspect_vertical_spacing_m':50.,'aspect_y_limits_m':None}
+               'aspect_vertical_spacing_m':50.}
     exec(compile(cell.source,str(NOTEBOOK),'exec'),namespace)
     assert len(calls)==(1 if enabled else 0)
     profiles=namespace['aspect_thickness_profiles']
@@ -147,10 +155,10 @@ def test_aspect_profiles_use_time_colors_and_save(tmp_path,monkeypatch,capsys):
     notebook=nbformat.read(NOTEBOOK,4)
     namespace={'Path':Path,'np':np,'pd':pd,'case_directory':tmp_path,'stage_tag':None,
                'sediment_field':'sediment1','aspect_composition_threshold':.5,
-               'aspect_y_limits_m':None,'check_aspect_vtk':True,
+               'check_aspect_vtk':True,
                'target_times_years':np.array([0.,1.,2.])*1e6,
-               'budget_records':pd.DataFrame({'target_Ma':[0.,1.,2.],
-                                             'actual_Ma':[0.,1.1,2.3],'timestep':[0,10,20]})}
+               'actual_times_years':np.array([0.,1.1,2.3])*1e6,
+               'time_steps':np.array([0,10,20])}
     namespace['aspect_thickness_profiles']={}
     for step,time in zip([0,10,20],[0.,1.1,2.3]):
         profile=pd.DataFrame({'x_m':[0.,1000.],'thickness_m':[time*1000,time*2000],

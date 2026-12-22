@@ -1,10 +1,9 @@
-"""Check the sediment table, adjacent changes, and plot conventions."""
+"""Check aligned budget arrays, adjacent changes, and plot conventions."""
 from pathlib import Path
 import nbformat
 import numpy as np
 import pandas as pd
 import pytest
-
 
 NOTEBOOK = Path(__file__).resolve().parents[3] / 'notebooks/research/haoyuan_collision/sediment1_budget_thickness.ipynb'
 
@@ -16,62 +15,52 @@ def run_cell(cell_id, namespace):
 
 
 def comparison_function():
-    namespace = {'np': np, 'pd': pd}
+    namespace = {'np': np}
     run_cell('budget-comparison-function', namespace)
     return namespace['compare_budgets']
 
 
-def records():
-    return pd.DataFrame({
-        'target_Ma': [0., 1., 2.], 'actual_Ma': [0., 1.1, 2.3],
-        'timestep': [0, 10, 20], 'fastscape_budget_km2': [0., 4., 6.],
-        'aspect_sediment1_global_km2': [0., 10., 7.],
-        'aspect_sediment_global_km2': [2., 3., 4.],
-    })
+def arrays():
+    return np.array([0.,1.1,2.3])*1e6, np.array([0.,10.,7.]), np.array([0.,4.,6.])
 
 
 def test_signed_adjacent_changes_and_first_row():
-    table = comparison_function()(records(), 'sediment1')
-    np.testing.assert_allclose(table.gap_km2, [0., 6., 1.])
-    assert np.isnan(table.aspect_to_fastscape.iloc[0])
-    np.testing.assert_allclose(table.aspect_change_km2.iloc[1:], [10., -3.])
-    np.testing.assert_allclose(table.fastscape_change_km2.iloc[1:], [4., 2.])
-    np.testing.assert_allclose(table.gap_change_km2.iloc[1:], [6., -5.])
-    np.testing.assert_allclose(table.change_ratio.iloc[1:], [2.5, -1.5])
-    for column in ['aspect_change_km2', 'fastscape_change_km2', 'gap_change_km2', 'change_ratio']:
-        assert np.isnan(table[column].iloc[0])
-    assert table.aspect_change_km2.sum() == 7.
-    assert table.fastscape_change_km2.sum() == 6.
-    np.testing.assert_allclose(table.actual_Ma, [0.,1.1,2.3])
+    gaps,ratios,da,df,dg,dr = comparison_function()(*arrays())
+    np.testing.assert_allclose(gaps,[0.,6.,1.])
+    assert np.isnan(ratios[0])
+    np.testing.assert_allclose(da[1:],[10.,-3.])
+    np.testing.assert_allclose(df[1:],[4.,2.])
+    np.testing.assert_allclose(dg[1:],[6.,-5.])
+    np.testing.assert_allclose(dr[1:],[2.5,-1.5])
+    assert all(np.isnan(value[0]) for value in [da,df,dg,dr])
+    assert np.nansum(da)==7.
+    assert np.nansum(df)==6.
 
 
-def test_exact_field_name_selects_one_field():
-    table = comparison_function()(records(), 'sediment')
-    np.testing.assert_allclose(table.aspect_km2, [2.,3.,4.])
-    with pytest.raises(KeyError):
-        comparison_function()(records(), 'missing_sediment')
+def test_near_zero_changes():
+    times,aspect,_=arrays()
+    result=comparison_function()(times,aspect,np.full(3,.001))
+    assert np.isnan(result[1]).all()
+    assert np.isnan(result[-1]).all()
 
 
-@pytest.mark.parametrize('field', [['sediment1'], '', ' sediment1', None])
-def test_only_one_exact_field_name(field):
-    with pytest.raises(ValueError, match='one exact'):
-        comparison_function()(records(), field)
+@pytest.mark.parametrize('times,aspect,fastscape', [
+    ([0.,0.],[1.,2.],[1.,2.]),
+    ([1.,0.],[1.,2.],[1.,2.]),
+    ([0.,1.],[1.],[1.,2.]),
+    ([0.,np.nan],[1.,2.],[1.,2.]),
+    ([],[],[]),
+    ([[0.,1.]],[[1.,2.]],[[1.,2.]]),
+])
+def test_invalid_or_misaligned_arrays(times,aspect,fastscape):
+    with pytest.raises(ValueError):comparison_function()(times,aspect,fastscape)
 
 
-def test_near_zero_changes_and_unordered_records():
-    data = records().iloc[::-1].copy()
-    data['fastscape_budget_km2'] = 0.001
-    table = comparison_function()(data, 'sediment1')
-    assert table.aspect_to_fastscape.isna().all()
-    assert table.change_ratio.isna().all()
-    np.testing.assert_allclose(table.actual_Ma, [0.,1.1,2.3])
-
-
-def test_duplicate_actual_time_is_rejected():
-    data = records()
-    data.loc[1, 'actual_Ma'] = 0.
-    with pytest.raises(ValueError, match='distinct'):
-        comparison_function()(data, 'sediment1')
+def test_single_sample_has_no_change():
+    result=comparison_function()([0.],[2.],[1.])
+    assert result[0][0]==1.
+    assert result[1][0]==2.
+    assert all(np.isnan(value[0]) for value in result[2:])
 
 
 def test_plot_styles_time_colors_and_rc_restoration(monkeypatch, tmp_path, capsys):
@@ -81,9 +70,13 @@ def test_plot_styles_time_colors_and_rc_restoration(monkeypatch, tmp_path, capsy
     before = plt.rcParams.copy()
     namespace = {'np': np, 'pd': pd, 'Path': Path, 'case_directory': tmp_path,
                  'stage_tag': None, 'sediment_field': 'sediment1',
-                 'budget_records': records(), 'target_times_years': np.array([0.,1.,2.])*1e6}
+                 'target_times_years': np.array([0.,1.,2.])*1e6,
+                 'actual_times_years': arrays()[0], 'time_steps': np.array([0,10,20]),
+                 'aspect_budgets_km2': arrays()[1], 'fastscape_budgets_km2': arrays()[2],
+                 'display': lambda value: None}
     run_cell('budget-diagnostics-settings', namespace)
-    namespace['budget_comparison'] = comparison_function()(records(), 'sediment1')
+    run_cell('budget-comparison-function', namespace)
+    run_cell('budget-comparison-tables', namespace)
     namespace['fastscape_profiles'] = {step: pd.DataFrame({
         'x':[0.,1.,2.], 'topography':[3.,4.,5.], 'basement':[1.,2.,3.], 'thickness':[2.,2.,2.]})
         for step in [0,10,20]}
