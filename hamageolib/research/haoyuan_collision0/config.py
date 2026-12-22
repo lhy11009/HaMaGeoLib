@@ -2844,8 +2844,7 @@ viscosity is being prescribed in the region",
                          "continent_taper_sediment_thickness": "This value is reused to prescribe the tapered sediment thickness if that applies.",
                         "continent_taper_upper_crust_thickness": "This value is reused to prescribe tapered upper crust thickness if that applies",
                         "continent_taper_lower_crust_thickness": "This value is reused to prescribe tapered lower crust thickness if that applies",
-                        "include_boundary_flow": "Whether to include boundary flow. Here it affects the total number of composition fields, as it\
- would add new composition later.",   
+                        "include_boundary_flow": "Whether Fastscape prescribes incoming sediment at the boundaries. Background remapping counts the sediment field added by Fastscape independently of this option.",
                          "customize_corner_viscosity_as_minimum": "Whether to treat the value the corner viscosity function as the minimum viscosity"
                         }
     
@@ -3244,7 +3243,10 @@ viscosity is being prescribed in the region",
     \t\t\t-1\
 """% (slab_composition_indices[0], slab_composition_indices[1], slab_composition_indices[2], slab_composition_indices[3])
                 
-                background_idx = len(names_of_fields) + 1 if include_boundary_flow else len(names_of_fields)
+                background_idx = len(names_of_fields) + int(
+                    config.get("include_fastscape", False)
+                    and config.get("add_erosion_sediment", False)
+                    and "sediment1" not in names_of_fields)
                 
                 prm_dict["Particles"]["Initial composition"] = {
                     "Selected compositional fields": "all",
@@ -3891,8 +3893,8 @@ class FastScapeRule(Rule):
                          "silt_transport_coefficient": "FastScape marine transport coefficient for silt in m^2/yr.",
                          "silt_fraction": "Fraction of sediment leaving the continent that is silt.",
                          "sea_level": "Sea level in meters relative to the undeformed ASPECT surface; zero leaves the PRM unchanged.",
-                         "erosion_sediment_reference_density": "Reference density of the first phase of erosion sediment. A negative value retains the sediment density.",
-                         "erosion_sediment_use_upper_crust_plasticity": "Copy first-phase friction angle and cohesion from crust_upper to sediment1; retain sediment creep and deeper phases.",
+                         "erosion_sediment_reference_density": "Reference density of the first phase of erosion sediment. A negative value retains the sediment density. Automatically set to -1 when Fastscape is disabled.",
+                         "erosion_sediment_use_upper_crust_plasticity": "Copy first-phase friction angle and cohesion from crust_upper to sediment1; retain sediment creep and deeper phases. Automatically disabled when Fastscape is disabled.",
                          "use_reflective_left_right": "Use reflective rather than fixed FastScape left and right boundaries.",
                          "uplift_and_advect_with_fastscape": "Use FastScape for uplift and horizontal advection; false refreshes topography from ASPECT instead.",
                          "use_ghost_nodes": "Use ghost nodes at the FastScape boundaries."
@@ -3903,6 +3905,9 @@ class FastScapeRule(Rule):
         for name in self.requires:
             if config.get(name) is None:
                 config[name] = self.defaults[name]
+        if not config["include_fastscape"]:
+            config["erosion_sediment_reference_density"] = -1.0
+            config["erosion_sediment_use_upper_crust_plasticity"] = False
         return config
 
     def apply(self, config, prm_dict, wb_dict, context):

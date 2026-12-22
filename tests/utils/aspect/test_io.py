@@ -102,3 +102,12 @@ def test_save_parameters_invalid_value_type_raises():
 
     with pytest.raises(ValueError):
         save_parameters_from_dict(fout, bad_dict)
+
+
+def test_writer_preserves_valid_multiline_formatting():
+    expression = "if(x > 0, 1, " + "\\" + "\n    0)"
+    stream = StringIO()
+    save_parameters_from_dict(stream, {"Function expression": expression})
+    assert stream.getvalue() == "set Function expression = " + expression + "\n"
+    stream.seek(0)
+    assert parse_parameters_to_dict(stream, format_entry=True)["Function expression"] == "if(x > 0, 1, 0)"

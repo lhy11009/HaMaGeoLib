@@ -241,7 +241,7 @@ def test_fastscape_silt_fraction_bounds(silt_fraction):
 def test_erosion_sediment_reference_density_requires_erosion_sediment():
     """Reject an erosion-sediment density when its composition is disabled."""
     config = {
-        "include_fastscape": False,
+        "include_fastscape": True,
         "erosion_sediment_reference_density": 2650.0,
     }
     rule = FastScapeRule()

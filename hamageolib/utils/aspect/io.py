@@ -143,6 +143,11 @@ def save_parameters_from_dict(fout, parameters_dict, indent_level=0):
     for key, value in parameters_dict.items():
         # Write parameter entries
         if isinstance(value, str):
+            if '\n' in value and any(
+                    not line.endswith('\\') for line in value.splitlines()[:-1]):
+                # Repair missing/malformed continuations; preserve valid PRM formatting.
+                value = re.sub(r'\\[ \t]*\n[ \t]*', ' ', value).strip()
+                value = re.sub(r'\n[ \t]*', ' ', value)
             fout.write(indent + 'set %s = %s\n' % (key, value))
 
         # Write subsection entries recursively

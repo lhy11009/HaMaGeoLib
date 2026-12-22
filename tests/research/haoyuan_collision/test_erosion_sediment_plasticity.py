@@ -77,8 +77,8 @@ def test_erosion_sediment_shallow_plasticity_only(enabled, density):
     assert densities["sediment1"] == [density if density > 0 else 3175., 3300., 3400.]
 
 
-@pytest.mark.parametrize("fastscape, erosion", [(False, False), (False, True), (True, False)])
-def test_upper_crust_plasticity_requires_erosion_sediment(fastscape, erosion):
+def test_upper_crust_plasticity_requires_erosion_sediment():
+    fastscape, erosion = True, False
     rule = FastScapeRule()
     config = {OPTION: True, "include_fastscape": fastscape, "add_erosion_sediment": erosion}
     rule.add_default(config)
